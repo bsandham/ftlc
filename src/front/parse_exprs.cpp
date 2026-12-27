@@ -5420,6 +5420,8 @@ Expr* Parser::finish_decay_copy(Expr* e, SrcLoc loc) {
 }
 
 Expr* Parser::scalar_functional_cast(Type* ty, const Vec<Expr*>& args, SrcLoc loc) {
+    // A dependent name such as M::size() may resolve to a call at instantiation.
+    if (in_pattern_ && ty->kind == TypeKind::Dep && args.empty()) return dependent_value_ref(loc);
     if (args.size() > 1) fatal(loc, "too many arguments for a functional cast to a scalar");
     if (args.empty() && ty->kind == TypeKind::Ref && cxx())
         fatal(loc, "invalid value-initialization of reference type '{}'", Types::display(ty));
