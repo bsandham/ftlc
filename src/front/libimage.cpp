@@ -666,7 +666,10 @@ void find_cxx_records(const LexResult& lr, Droppable& d, bool gated) {
             continue;
         }
         usize ns = k == Tok::KwInline && kind(s + 1) == Tok::KwNamespace ? s + 1 : s;
-        if (t[ns].kind == Tok::KwNamespace) {
+        // When the namespace itself is the gate, index the entire block under its name.
+        bool ns_gate = k == Tok::KwNamespace && !ns_depth && kind(s + 1) == Tok::Ident
+                    && kind(s + 2) == Tok::LBrace && contains(d.gate_words, t[s + 1].sym);
+        if (t[ns].kind == Tok::KwNamespace && !ns_gate) {
             usize q = ns + 1;
             while (kind(q) == Tok::Ident || kind(q) == Tok::ColonColon || kind(q) == Tok::KwInline) ++q;
             if (kind(q) == Tok::LBrace) {
@@ -765,7 +768,9 @@ void find_cxx_records(const LexResult& lr, Droppable& d, bool gated) {
             return t[p].kind == Tok::Ident ? i64(t[p].sym) : -1;
         };
         bool semi = t[e - 1].kind == Tok::Semi;
-        if (word(j, "static_assert")) {
+        if (ns_gate) {
+            add(t[j + 1].sym);
+        } else if (word(j, "static_assert")) {
             if (semi) add(0, 1);
         } else if (t[j].kind == Tok::KwUsing) {
             bool op = false;
