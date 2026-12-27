@@ -807,7 +807,7 @@ template <class T, int B> struct __ftl_gvec {
   T& operator[](long i) { return __ftl_vg[i]; }
   const T& operator[](long i) const { return __ftl_vg[i]; }
   template <class U> operator __ftl_gvec<U, B>() const { return __builtin_bit_cast(__ftl_gvec<U, B>, *this); }
-  static constexpr bool __fp = (T)0.5 != 0;
+  static constexpr bool __fp = is_floating_point_v<T>;
   static __ftl_gvec __splat(T x) {
     __ftl_gvec r;
     for (int i = 0; i < __n; ++i) r.__ftl_vg[i] = x;
