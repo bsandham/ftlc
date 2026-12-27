@@ -576,16 +576,18 @@ __FTLG_VLBM(xor_epi32, 0xEF) __FTLG_VLBM(xor_epi64, 0xEF | __FTL_W) __FTL_VLB(mi
 __FTL_VLB(max_epu64, __FTL_E38(0x3F) | __FTL_W) __FTL_VLB(min_epi64, __FTL_E38(0x39) | __FTL_W) __FTL_VLB(max_epi64, __FTL_E38(0x3D) | __FTL_W)
 __FTL_VLB(mullo_epi64, __FTL_E38(0x40) | __FTL_W) __FTL_VLB(rolv_epi32, __FTL_E38(0x15)) __FTL_VLB(rolv_epi64, __FTL_E38(0x15) | __FTL_W)
 __FTL_VLB(rorv_epi32, __FTL_E38(0x14)) __FTL_VLB(rorv_epi64, __FTL_E38(0x14) | __FTL_W)
+__FTL_VLB(srav_epi16, __FTL_E38(0x11) | __FTL_W)
 __FTL_VLB(srav_epi64, __FTL_E38(0x46) | __FTL_W) __FTL_VLB(sllv_epi16, __FTL_E38(0x12) | __FTL_W) __FTL_VLB(srlv_epi16, __FTL_E38(0x10) | __FTL_W)
 #define __FTLG_VLPERM(P, V, L, t, enc) inline V P##_permutexvar_##t(V i, V a) { V r; __builtin_ftl_vopk(L | enc, &r, &i, &a, &a, 0, &r); return r; }
 __FTLG_VLPERM(_mm256, __m256i, __FTL_VL256, epi8, __FTL_E38(0x8D)) __FTLG_VLPERM(_mm256, __m256i, __FTL_VL256, epi16, __FTL_E38(0x8D) | __FTL_W)
 __FTLG_VLPERM(_mm256, __m256i, __FTL_VL256, epi32, __FTL_E38(0x36)) __FTLG_VLPERM(_mm256, __m256i, __FTL_VL256, epi64, __FTL_E38(0x36) | __FTL_W)
 __FTLG_VLPERM(_mm, __m128i, __FTL_EV, epi8, __FTL_E38(0x8D))
-#define __FTL_VLPERM2(t, enc)                                                                                  \
-  inline __m256i _mm256_permutex2var_##t(__m256i a, __m256i i, __m256i b) { __m256i r; __builtin_ftl_vopk(__FTL_VL256 | __FTL_DS | (enc), &r, &a, &i, &b, 0, &r); return r; } \
-  inline __m128i _mm_permutex2var_##t(__m128i a, __m128i i, __m128i b) { __m128i r; __builtin_ftl_vopk(__FTL_EV | __FTL_DS | (enc), &r, &a, &i, &b, 0, &r); return r; }
-__FTL_VLPERM2(epi8, __FTL_E38(0x7D)) __FTL_VLPERM2(epi16, __FTL_E38(0x7D) | __FTL_W) __FTL_VLPERM2(epi32, __FTL_E38(0x7E))
-__FTL_VLPERM2(epi64, __FTL_E38(0x7E) | __FTL_W)
+#define __FTL_VLPERM2(t, V, U, enc) \
+  inline V _mm256_permutex2var_##t(V a, __m256i i, V b) { V r; __builtin_ftl_vopk(__FTL_VL256 | __FTL_DS | (enc), &r, &a, &i, &b, 0, &r); return r; } \
+  inline U _mm_permutex2var_##t(U a, __m128i i, U b) { U r; __builtin_ftl_vopk(__FTL_EV | __FTL_DS | (enc), &r, &a, &i, &b, 0, &r); return r; }
+__FTL_VLPERM2(epi8, __m256i, __m128i, __FTL_E38(0x7D)) __FTL_VLPERM2(epi16, __m256i, __m128i, __FTL_E38(0x7D) | __FTL_W)
+__FTL_VLPERM2(epi32, __m256i, __m128i, __FTL_E38(0x7E)) __FTL_VLPERM2(epi64, __m256i, __m128i, __FTL_E38(0x7E) | __FTL_W)
+__FTL_VLPERM2(ps, __m256, __m128, __FTL_E38(0x7F)) __FTL_VLPERM2(pd, __m256d, __m128d, __FTL_E38(0x7F) | __FTL_W)
 #define __FTL_VLMOV(t, kt, enc)                                                                                \
   inline __m256i _mm256_mask_mov_##t(__m256i s, kt k, __m256i a) { __m256i r; __builtin_ftl_vopk(__FTL_VL256 | __FTL_EUN | __FTL_KM | (enc), &r, &a, &a, &a, k, &s); return r; } \
   inline __m256i _mm256_maskz_mov_##t(kt k, __m256i a) { __m256i r; __builtin_ftl_vopk(__FTL_VL256 | __FTL_EUN | __FTL_KM | __FTL_KZ | (enc), &r, &a, &a, &a, k, &r); return r; } \
@@ -619,6 +621,9 @@ __FTL_VLK1(_mm, __m128i, __FTL_EV, testn_epi8, __mmask16, __FTL_E38(0x26) | __FT
 __FTL_VLK1(_mm256, __m256i, __FTL_VL256, test_epi32, __mmask8, __FTL_E38(0x27)) __FTL_VLK1(_mm, __m128i, __FTL_EV, test_epi32, __mmask8, __FTL_E38(0x27))
 inline __mmask32 _mm256_movepi8_mask(__m256i a) { return (__mmask32)__builtin_ftl_vopk(__FTL_VL256 | __FTL_KD | __FTL_EEXT(0, 0) | __FTL_E38(0x29) | __FTL_F3, 0, &a, &a, &a, 0, 0); }
 inline __mmask16 _mm_movepi8_mask(__m128i a) { return (__mmask16)__builtin_ftl_vopk(__FTL_EV | __FTL_KD | __FTL_EEXT(0, 0) | __FTL_E38(0x29) | __FTL_F3, 0, &a, &a, &a, 0, 0); }
+inline __m256i _mm256_movm_epi32(__mmask8 k) { unsigned long long m = k; __m256i r; __builtin_ftl_vopk(__FTL_VL256 | __FTL_KS | __FTL_E38(0x38) | __FTL_F3, &r, &m, &m, &m, 0, &r); return r; }
+inline __m256i _mm256_movm_epi64(__mmask8 k) { unsigned long long m = k; __m256i r; __builtin_ftl_vopk(__FTL_VL256 | __FTL_KS | __FTL_E38(0x38) | __FTL_F3 | __FTL_W, &r, &m, &m, &m, 0, &r); return r; }
+inline __m256i _mm256_sra_epi64(__m256i a, __m128i n) { __m256i r; __builtin_ftl_vopk(__FTL_EV | __FTL_L | __FTL_D256 | __FTL_X256 | __FTL_W | 0xE2, &r, &a, &n, &n, 0, &r); return r; }
 inline __m256i _mm256_movm_epi8(__mmask32 k) { unsigned long long m = k; __m256i r; __builtin_ftl_vopk(__FTL_VL256 | __FTL_KS | __FTL_E38(0x28) | __FTL_F3, &r, &m, &m, &m, 0, &r); return r; }
 inline __m128i _mm_movm_epi8(__mmask16 k) { unsigned long long m = k; __m128i r; __builtin_ftl_vopk(__FTL_EV | __FTL_KS | __FTL_E38(0x28) | __FTL_F3, &r, &m, &m, &m, 0, &r); return r; }
 inline __m256i _mm256_maskz_compress_epi8(__mmask32 k, __m256i a) { __m256i r; __builtin_ftl_vopk(__FTL_VL256 | __FTL_REV | __FTL_KM | __FTL_KZ | __FTL_E38(0x63), &r, &a, &a, &a, k, &r); return r; }
@@ -1388,8 +1393,12 @@ inline __m128 _mm_mask_mov_ps(__m128 s, __mmask8 k, __m128 a) { return _mm_casts
 inline __m128 _mm_maskz_mov_ps(__mmask8 k, __m128 a) { return _mm_castsi128_ps(_mm_maskz_mov_epi32(k, _mm_castps_si128(a))); }
 inline __m256 _mm256_mask_mov_ps(__m256 s, __mmask8 k, __m256 a) { return _mm256_castsi256_ps(_mm256_mask_mov_epi32(_mm256_castps_si256(s), k, _mm256_castps_si256(a))); }
 inline __m256 _mm256_maskz_mov_ps(__mmask8 k, __m256 a) { return _mm256_castsi256_ps(_mm256_maskz_mov_epi32(k, _mm256_castps_si256(a))); }
+inline __m256 _mm256_mask_blend_ps(__mmask8 k, __m256 a, __m256 b) { return _mm256_mask_mov_ps(a, k, b); }
 inline __m256 _mm256_mask_fmadd_ps(__m256 a, __mmask8 k, __m256 b, __m256 c) { return _mm256_mask_mov_ps(a, k, _mm256_fmadd_ps(a, b, c)); }
-inline __m256 _mm256_maskz_fmadd_ps(__mmask8 k, __m256 a, __m256 b, __m256 c) { return _mm256_maskz_mov_ps(k, _mm256_fmadd_ps(a, b, c)); }
+#define __FTLG_VLZFMA(op, e) \
+  inline __m256 _mm256_maskz_##op##_ps(__mmask8 k, __m256 a, __m256 b, __m256 c) { __m256 r; __builtin_ftl_vopk(__FTL_VL256 | __FTL_DS | __FTL_KM | __FTL_KZ | __FTL_E38(e), &r, &c, &a, &b, k, &r); return r; } \
+  inline __m256d _mm256_maskz_##op##_pd(__mmask8 k, __m256d a, __m256d b, __m256d c) { __m256d r; __builtin_ftl_vopk(__FTL_VL256 | __FTL_DS | __FTL_KM | __FTL_KZ | __FTL_W | __FTL_E38(e), &r, &c, &a, &b, k, &r); return r; }
+__FTLG_VLZFMA(fmadd, 0xB8) __FTLG_VLZFMA(fmsub, 0xBA) __FTLG_VLZFMA(fnmadd, 0xBC) __FTLG_VLZFMA(fnmsub, 0xBE)
 inline __m256 _mm256_mask3_fmadd_ps(__m256 a, __m256 b, __m256 c, __mmask8 k) { return _mm256_mask_mov_ps(c, k, _mm256_fmadd_ps(a, b, c)); }
 inline __m128i _mm_mask_mullo_epi32(__m128i s, __mmask8 k, __m128i a, __m128i b) { return _mm_mask_mov_epi32(s, k, _mm_mullo_epi32(a, b)); }
 inline __m128i _mm_maskz_mullo_epi32(__mmask8 k, __m128i a, __m128i b) { return _mm_maskz_mov_epi32(k, _mm_mullo_epi32(a, b)); }
@@ -1569,6 +1578,11 @@ __FTLG_ZF(pd, __m512d, double, __mmask8, 8, 0, __FTL_W, _mm512_castsi512_pd(_mm5
 #define __FTLG_VLF14(op, e)                                                                                   \
   __FTLG_VLFU(_mm256, __m256, __FTL_VL256, op##_ps, __FTL_E38(e)) __FTLG_VLFU(_mm, __m128, __FTL_EV, op##_ps, __FTL_E38(e)) \
   __FTLG_VLFU(_mm256, __m256d, __FTL_VL256, op##_pd, __FTL_W | __FTL_E38(e)) __FTLG_VLFU(_mm, __m128d, __FTL_EV, op##_pd, __FTL_W | __FTL_E38(e))
+__FTLG_K2(_mm_rcp14_sd, __m128d, __FTL_EV | __FTL_W | __FTL_E38(0x4D))
+__FTLG_K2(_mm_rsqrt14_sd, __m128d, __FTL_EV | __FTL_W | __FTL_E38(0x4F))
+__FTLG_K2(_mm256_scalef_ps, __m256, __FTL_VL256 | __FTL_E38(0x2C))
+__FTLG_K2(_mm256_scalef_pd, __m256d, __FTL_VL256 | __FTL_W | __FTL_E38(0x2C))
+inline __m256d _mm256_permutexvar_pd(__m256i i, __m256d a) { __m256d r; __builtin_ftl_vopk(__FTL_VL256 | __FTL_W | __FTL_E38(0x16), &r, &i, &a, &a, 0, &r); return r; }
 __FTLG_VLF14(rcp14, 0x4C) __FTLG_VLF14(rsqrt14, 0x4E)
 #define __FTLG_ZRPS(op, v256, v128, last)                                                                     \
   inline float _mm512_reduce_##op##_ps(__m512 a) {                                                            \
