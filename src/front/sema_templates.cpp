@@ -194,7 +194,12 @@ void Parser::bind_template_params(const Vec<Pair<u32, TArg>>& b) {
 
 bool Parser::lt_compares(usize k, const TemplateDef* td) {
     Tok pk = toks_[k - 1].kind;
-    if (pk == Tok::IntLit || pk == Tok::FloatLit || pk == Tok::CharLit || pk == Tok::RParen || pk == Tok::RBrack)
+    if (pk == Tok::RBrack) {
+        // A lambda at the start of a template argument can have its own template parameters.
+        usize b = opener(k - 1);
+        return !b || b == SIZE_MAX || (toks_[b - 1].kind != Tok::Lt && toks_[b - 1].kind != Tok::Comma);
+    }
+    if (pk == Tok::IntLit || pk == Tok::FloatLit || pk == Tok::CharLit || pk == Tok::RParen)
         return true;
     if (pk != Tok::Ident || toks_[k - 2].kind == Tok::KwTemplate) return false;
     u32 sym = toks_[k - 1].sym;
