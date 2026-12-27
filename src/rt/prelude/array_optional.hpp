@@ -500,7 +500,7 @@ unsigned long __ftl_str_find_of(string_view s, char c, long pos, bool in, bool f
   return __ftl_sv_find_char_of(s.__p, s.__n, c, pos, in, fwd);
 }
 
-//@section array span spanstream mdspan functional ranges chrono format print regex thread iostream istream ostream sstream
+//@section array span spanstream mdspan functional ranges chrono format print regex thread iostream istream ostream sstream experimental/simd
 [[ftl::hooks(array_elems = __a, lib_array = array)]];
 template <class T> constexpr bool __ftl_bits_eq = !is_volatile_v<T>
     && (is_integral_v<T> || is_pointer_v<T> || is_same_v<remove_cv_t<T>, byte>);

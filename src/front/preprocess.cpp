@@ -403,7 +403,7 @@ bool builtin_header(StringView name, bool cxx, bool angled) {
     if (known_system_header(name)) return true;
     if (!cxx) return false;
     static constexpr StringView names[] = {"bits/stdc++.h", "cxxabi.h", "ftl/debug.h", "ftl/sha256.h",
-                                        "experimental/iterator", "experimental/propagate_const",
+                                        "experimental/iterator", "experimental/propagate_const", "experimental/simd",
                                         "experimental/type_traits", "experimental/utility"};
     return any_of(names, [&](StringView h) { return name == h; });
 }

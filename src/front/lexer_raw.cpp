@@ -1022,6 +1022,7 @@ struct RawLexer {
     void header_identity_macros(const Token& at) {
         StringView h = out.includes.back();
         bool c = !cxx_here();
+        if (!c && h == "experimental/simd") define_line(at, "__cpp_lib_experimental_parallel_simd 201803");
         if (h == "setjmp.h") {
             define_line(at, "_setjmp setjmp");
             define_line(at, "_longjmp longjmp");
