@@ -4330,6 +4330,9 @@ Expr* Parser::user_operator_found(u32 sym, Vec<Expr*> operands, SrcLoc loc, bool
                 if (pi >= f->ty->params.size()) break;
                 Type* p = unref(f->ty->params[pi]);
                 Type* o = operands[i]->ty;
+                // Nested library templates can have converting constructors between specializations.
+                if (p->is_class() && o->is_class() && p->sd->tmpl && p->sd->tmpl == o->sd->tmpl
+                    && ns_effective(p->sd->ns)) continue;
                 if (p->is_class() && !(o->is_class() && (o->sd == p->sd || is_base_of(p, o, nullptr)))) return true;
             }
             return false;
