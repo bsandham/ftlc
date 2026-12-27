@@ -3311,6 +3311,9 @@ Expr* Parser::minmax_call(StringView name, bool adl, SrcLoc loc) {
                       Types::display(decl(x)).c_str());
     }
     if (!fast) {
+        // An unqualified call can find overloads in a nested library namespace by ADL.
+        if (adl && a[0]->kind != ExprKind::InitList && a[0]->ty->is_class() && a[0]->ty->sd && !a[0]->ty->sd->user_class
+            && ns_effective(a[0]->ty->sd->ns)) return back_out(at, n_temps);
         const Entry* e = explicit_t ? nullptr : lookup_q(qual_std, sym);
         if (!e || e->kind != EntryKind::Template) return back_out(at, n_temps);
         Entry copy = *e;

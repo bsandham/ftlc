@@ -4302,7 +4302,10 @@ Expr* Parser::primary_full() {
         if (e->kind == EntryKind::EnumConst) return enum_const_lit(*e, loc);
         return var_value(static_cast<Var*>(e->p), loc, e->value);
     }
-    if (e && e->kind == EntryKind::Template && (e->rt || static_cast<TemplateDef*>(e->p)->runtime))
+    // Hooks for std::min etc. do not apply to namesakes in nested namespaces.
+    if (e && e->kind == EntryKind::Template && (e->rt || static_cast<TemplateDef*>(e->p)->runtime)
+        && (!(is_hook(id.sym, HookId::lib_min) || is_hook(id.sym, HookId::lib_max))
+            || !ns_effective(static_cast<TemplateDef*>(e->p)->ns)))
         if (Expr* r = hooked_call(id.sym, qualified, adl, loc)) return r;
     if (!e && peek(1).kind == Tok::LParen
         && name.starts_with("__builtin_") && is_inf_nan_name(name.substr(10))) {
