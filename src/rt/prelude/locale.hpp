@@ -242,7 +242,9 @@ template <class C, class OutIt> OutIt __ftl_put_pad(OutIt s, ios_base& f, C fill
   if (!pad) return __ftl_put_chars(s, o, n);
   at = adj == ios_base::left ? n : adj == ios_base::internal ? at : 0;
   s = __ftl_put_chars(s, o, at);
-  for (; pad; pad--) *s++ = fill;
+  C b[32];
+  for (unsigned long i = 0; i < 32 && i < pad; i++) b[i] = fill;
+  for (unsigned long k; pad; pad -= k) k = pad < 32 ? pad : 32, s = __ftl_put_chars(s, b, k);
   return __ftl_put_chars(s, o + at, n - at);
 }
 template <class C, class OutIt> OutIt __ftl_put_num(OutIt s, ios_base& f, C fill, const char* b, int n, bool flt) {
@@ -293,10 +295,10 @@ template <class C, class OutIt, class T> OutIt __ftl_put_int(OutIt s, ios_base& 
 template <class C, class OutIt, class T> OutIt __ftl_put_flt(OutIt s, ios_base& f, C fill, T v) {
   constexpr bool ld = is_same_v<T, long double>;
   char sb[64], *b = sb;
-  int n = __ftl_fmt_float(b, sizeof sb, ld ? 0 : (double)v, ld ? v : 0, ld, f.flags(), f.precision());
+  int n = __ftl_od_fmt_float(b, sizeof sb, ld ? 0 : (double)v, ld ? v : 0, ld, f.flags(), f.precision());
   if (n >= (int)sizeof sb) {
     b = (char*)malloc((unsigned long)n + 1);
-    __ftl_fmt_float(b, n + 1, ld ? 0 : (double)v, ld ? v : 0, ld, f.flags(), f.precision());
+    __ftl_od_fmt_float(b, n + 1, ld ? 0 : (double)v, ld ? v : 0, ld, f.flags(), f.precision());
   }
   s = __ftl_put_num(s, f, fill, b, n, true);
   if (b != sb) free(b);
@@ -561,8 +563,9 @@ template <class C, class InIt = istreambuf_iterator<C>> struct num_get : locale:
       if (!ot && !of) break;
       ++in;
     }
-    if (ot && i == t.size()) v = true;
-    else if (of && i == fn.size()) v = false;
+    bool is_t = ot && i == t.size(), is_f = of && i == fn.size();
+    if (is_t && !is_f && i) v = true;
+    else if (is_f && !is_t && i) v = false;
     else v = false, err |= ios_base::failbit;
     if (eof) err |= ios_base::eofbit;
     return in;

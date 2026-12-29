@@ -11,26 +11,34 @@ does not support gives one error (the few noted below throw at run time instead)
   No shared libraries; `dlopen` returns null.
 - FTLC links only what it compiles: no prebuilt `.o`, `.a` or `.so`. Put a library's sources on the command line.
 - All source files of one command are compiled together; each header is read once.
-- A missing system header (`<sys/...>`, `<linux/...>` ...) is read as empty; `__has_include` gives 0.
+- A system header FTLC does not provide (`<sys/...>`, `<linux/...>` ...) is read as empty when included, and
+  `__has_include` gives 0 for it; on Linux, `__has_include` gives 1 for the kernel and glibc headers the library
+  provides (such as `<linux/input.h>`, `<linux/netlink.h>`, `<sys/xattr.h>`).
 - `-f` options are a fixed list: an unknown one is an error. `-ffast-math` has no effect.
 - `-fno-exceptions` and `-fno-rtti` have no effect.
 - Any `-mavx512*` flag enables AVX-512 F, BW, DQ and VL together.
-- On Linux and Windows executables load at a fixed address (no PIE); on Linux the stack and the heap are still
-  randomized. `-D_FORTIFY_SOURCE` and `-D_GLIBCXX_ASSERTIONS` have no effect. `-fhardened` turns on heap checks,
-  and stack canaries on x86-64; other targets warn and go without canaries.
+- Executables load at a fixed address on Linux unless linked with `-pie` (also `-static-pie`, `-Wl,-pie`), which
+  makes a static PIE, loaded at a random address. `-fPIE` and `-fPIC` alone only define the macros. On Windows the
+  address is fixed; macOS programs are always position independent. On Linux the stack and the heap are always
+  randomized. With `-pie`, x86-64 asm that uses an absolute address (`$sym`, `sym(,%rax,8)`) is an error: use `sym(%rip)`.
+  `-D_FORTIFY_SOURCE` and `-D_GLIBCXX_ASSERTIONS` have no effect. `-fhardened` turns on heap checks, bounds checks
+  for `[]`, `front` and `back` of `std::vector`, `std::string`, `std::string_view`, `std::array` and `std::span` and
+  for `*` and `->` of an empty `std::optional`, and stack canaries on x86-64 (not `-pie`); other targets warn and go
+  without canaries.
 - Without `-g` an executable has no symbol table and no unwind tables: `nm` and debuggers see no function names.
 - No OpenMP, no `--coverage`, no sanitizers except `-fsanitize=undefined`.
 
 ## Language
 
 - C is C23 with GNU extensions (`gnu23`) by default. C++ is C++23 (`__cplusplus` is `202302`); `-std=c++26`
-  (`202400`) adds contracts (experimental).
+  (`202400`) adds contracts and pack indexing (experimental).
 - Every `-std=c++` value below `c++26` compiles C++23: no `std::auto_ptr`, `register` or `throw(...)`.
 - C89 forms (implicit `int`, undeclared functions) are errors with every `-std`; GCC 14 accepts them with
   `-std=gnu89`.
 - Modules: only `import std;` and `import std.compat;`.
 - No decimal floats, nested functions, `.intel_syntax` or `ms_abi`.
 - No `ifunc`, `target` multiversioning, `weakref` or `#pragma weak`.
+- No Clang `ext_vector_type`; GCC's `vector_size` works.
 - `_BitInt` is at most 128 bits.
 - No single object of 4 GiB or more (`malloc` has no limit).
 - In C++, `offsetof(S, a[n])` needs a constant `n`.
@@ -39,6 +47,9 @@ does not support gives one error (the few noted below throw at run time instead)
   file-scope `asm` block (`call f`, `jmp f`); an `asm` statement inside a function cannot name it yet.
 - Machine code made at run time (a JIT) is callable through a cast pointer with up to 5 integer and 8
   floating-point arguments and a word-sized or `void` result, not variadic.
+- `musttail`: the call is a jump when all its arguments are passed in registers and nothing in the caller's frame can
+  reach the callee (at `-O0` too on x86-64 and WebAssembly). Any other `musttail` call stays an ordinary call, with
+  a `-Wmusttail` warning that says why; GCC and Clang reject such a call.
 
 ## Numbers
 
@@ -61,10 +72,12 @@ does not support gives one error (the few noted below throw at run time instead)
 - A core of the library needs no `#include`: `std::string`, `std::vector`, `std::function`, `uint32_t`, `size_t` (in C too) compile without their headers, which GCC and Clang reject. The rest (`std::map`, `std::optional` ...) needs its header.
 - Seeded `<random>` distributions, `std::shuffle` and `std::sample` print other values than GCC's, also under `-fstrict-std`; the engines (`std::mt19937` ...), `std::seed_seq` and `std::generate_canonical` match.
 - `std::sort`, `std::partial_sort`, `std::nth_element` and the heap functions may leave equal elements (`-0.0` and `0.0`, records with equal keys) in another order than GCC, and make a different number of copies and moves.
-- The C++17 Bessel functions (`std::cyl_bessel_j`, `std::cyl_neumann`, `std::sph_bessel` ...) are not provided, and `__cpp_lib_math_special_functions` is not defined; a call is a compile error.
-- Nor are the C Bessel functions (`j0`, `y0`, `jn` ...).
+- The C Bessel functions (`j0`, `y0`, `jn` ...) are not provided, and `__cpp_lib_math_special_functions` is not defined; the C++17 ones (`std::cyl_bessel_j`, `std::cyl_neumann`, `std::sph_bessel` ...) are.
 - `-fstrict-std` gives libstdc++'s `std::hash` values and glibc's `rand()` sequence.
 - Unordered containers iterate in another order than GCC's, also under `-fstrict-std`.
+- With an integer, enum or pointer key, `merge` between an unordered container that uses `std::hash` (one that cannot
+  throw) and one that uses another hash function moves the elements to new nodes: references to them end, and they
+  must be movable. Their node handle types differ, too. GCC rejects most such calls.
 - Out of memory, `new` throws `std::bad_alloc` only inside a `try` block of the same function; elsewhere, and in
   containers and strings, the program stops.
 - Containers, strings, `std::make_shared` and `std::function` do not call a replaced `operator new`.
@@ -84,5 +97,6 @@ does not support gives one error (the few noted below throw at run time instead)
 - Time zones: `std::chrono` knows only UTC; on Linux `localtime` and `TZ` use the system's zone files.
 - No DNS on Linux: `getaddrinfo` takes numeric addresses, `localhost` and `/etc/hosts` names.
   On macOS and Windows it uses the system's resolver.
-- Threads cannot be cancelled (`pthread_cancel` returns `ENOSYS`); robust mutexes behave as normal ones; no
+- Thread cancellation is deferred only, and only `pthread_testcancel` and the condition variable waits act on it,
+  not `read`, `sleep` or other blocking calls; robust mutexes behave as normal ones; no
   `mq_notify` with `SIGEV_THREAD`.

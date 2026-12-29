@@ -7,9 +7,13 @@
 
 namespace Ftl::IR {
 
-bool lower_target_ops(Function& f) {
+#if defined(FTL_ARCH_A64)
+#include "arch/a64/fp_to_int.h"
+#endif
+
+bool lower_target_ops(Function& f, bool optimized) {
     TargetOps ops = target_ops();
-    if (ops.all()) return false;
+    if (ops.all() && (!target_fp_to_int_saturates || none_of(f.blocks, [](const Block* b) { return any_of(b->insts, [](const Inst* i) { return i->op == Op::FToSI; }); }))) return false;
     auto expand_mulh = [](IRBuilder& ib, Inst* i) {
         Inst* x = i->ops[0];
         Inst* y = i->ops[1];
@@ -22,15 +26,19 @@ bool lower_target_ops(Function& f) {
         Inst* yh = op(Op::Shr, y, s32);
         Inst* p1 = op(Op::Mul, xl, yh);
         Inst* p2 = op(Op::Mul, xh, yl);
-        Inst* mid = op(Op::Add, op(Op::Shr, op(Op::Mul, xl, yl), s32), op(Op::And, p1, m32));
+        Inst* carry = op(Op::Shr, op(Op::Mul, xl, yl), s32);
+        Inst* mid = op(Op::Add, carry, op(Op::And, p1, m32));
         mid = op(Op::Add, mid, op(Op::And, p2, m32));
-        Inst* hi = op(Op::Add, op(Op::Add, op(Op::Mul, xh, yh), op(Op::Shr, p1, s32)), op(Op::Shr, p2, s32));
+        Inst* hi = op(Op::Mul, xh, yh);
+        hi = op(Op::Add, hi, op(Op::Shr, p1, s32));
+        hi = op(Op::Add, hi, op(Op::Shr, p2, s32));
         if (i->op == Op::MulHU) {
             set_form(i, Op::Add, {hi, op(Op::Shr, mid, s32)});
             return;
         }
         Inst* s63 = ib.constant(Ty::I64, 63);
-        hi = op(Op::Sub, op(Op::Add, hi, op(Op::Shr, mid, s32)), op(Op::And, op(Op::Sar, x, s63), y));
+        hi = op(Op::Add, hi, op(Op::Shr, mid, s32));
+        hi = op(Op::Sub, hi, op(Op::And, op(Op::Sar, x, s63), y));
         set_form(i, Op::Sub, {hi, op(Op::And, op(Op::Sar, y, s63), x)});
     };
     auto to_u64 = [](const Inst* i) -> Inst* {
@@ -69,13 +77,16 @@ bool lower_target_ops(Function& f) {
             } else if ((i->op == Op::FMin || i->op == Op::FMax) && !ops.min_x86) {
                 Inst* c = ib.cmp(i->op == Op::FMin ? Op::FLt : Op::FGt, i->ops[0], i->ops[1]);
                 set_form(i, Op::Select, {c, i->ops[0], i->ops[1]});
-            } else if (Inst* x = target_has_fp_to_u64 && i->op == Op::Or && i->ty == Ty::I64 ? to_u64(i) : nullptr) {
+            } else if (Inst* x = (target_has_fp_to_u64 || target_fp_to_int_saturates) && i->op == Op::Or && i->ty == Ty::I64 ? to_u64(i) : nullptr) {
                 set_form(i, Op::FToSI, {x});
                 set_imm(i, fp_to_u64);
             } else continue;
             k += b->insts.size() - before;
             changed = true;
         }
+#if defined(FTL_ARCH_A64)
+    lower_fp_to_int(f, optimized, changed);
+#endif
     if (changed) canonicalize_constants(f);
     return changed;
 }

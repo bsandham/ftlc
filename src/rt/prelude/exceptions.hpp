@@ -135,7 +135,8 @@ struct __ftl_vraw {
   char* p;
   long n, cap;
 };
-template <bool rv, class T> T* __ftl_vec_insert_obs(void* vp, long at, T* val) {
+template <class T, class X> T* __ftl_vec_insert_obs(void* vp, long at, X* val) {
+  constexpr bool rv = !is_const_v<X>;
   __ftl_vraw* v = (__ftl_vraw*)vp;
   T* d = (T*)v->p;
   long n = v->n;
@@ -161,7 +162,7 @@ template <bool rv, class T> T* __ftl_vec_insert_obs(void* vp, long at, T* val) {
     return d + at;
   }
   long nc = n ? 2 * n : 1;
-  T* nb = (T*)(alignof(T) > 16 ? __ftl_alloc_aligned(alignof(T), nc * sizeof(T)) : __ftl_alloc(nc * sizeof(T)));
+  T* nb = (T*)(alignof(T) > 16 ? __ftl_alloc_aligned(alignof(T), nc * sizeof(T)) : __ftl_alloc_raw(nc * sizeof(T)));
   if constexpr (rv) new (nb + at) T(static_cast<T&&>(*val));
   else new (nb + at) T(*val);
   if constexpr (is_nothrow_move_constructible_v<T> || !is_copy_constructible_v<T>) {
@@ -176,16 +177,16 @@ template <bool rv, class T> T* __ftl_vec_insert_obs(void* vp, long at, T* val) {
   } else {
     long k = 0;
     try {
-      for (; k < n; k++) new (nb + (k < at ? k : k + 1)) T(d[k]);
+      for (; k < n; k++) new (nb + (k < at ? k : k + 1)) T(static_cast<const T&>(d[k]));
     } catch (...) {
       for (long j = 0; j < k; j++) nb[j < at ? j : j + 1].~T();
       nb[at].~T();
-      free(nb);
+      ::free(nb);
       throw;
     }
     for (long k = 0; k < n; k++) d[k].~T();
   }
-  free(d);
+  ::free(d);
   v->p = (char*)nb;
   v->n = n + 1;
   v->cap = nc;
@@ -196,12 +197,12 @@ template <class T> void __ftl_vec_reloc_copy(T* d, T* s, long n, T* x) {
   long i = 0;
   try {
     for (; i < n; i++)
-      if constexpr (is_copy_constructible_v<T>) new (d + i) T(s[i]);
+      if constexpr (is_copy_constructible_v<T>) new (d + i) T(static_cast<const T&>(s[i]));
       else new (d + i) T(static_cast<T&&>(s[i]));
   } catch (...) {
     for (long j = 0; j < i; j++) d[j].~T();
     x->~T();
-    free(d);
+    ::free(d);
     throw;
   }
   for (long k = 0; k < n; k++) s[k].~T();
@@ -255,11 +256,11 @@ template <bool End = false, class V, class It> void __ftl_insert_k(V& v, long at
   constexpr bool mv = is_nothrow_move_constructible_v<E> || !is_copy_constructible_v<E>;
   for (long i = 0; i < at; i++)
     if constexpr (mv) __ftl_vec_put(nv, move(v[i]));
-    else __ftl_vec_put(nv, v[i]);
+    else __ftl_vec_put(nv, static_cast<const E&>(v[i]));
   for (long i = 0; i < k; i++) __ftl_vec_put(nv, src[i]);
   for (long i = at; i < old; i++)
     if constexpr (mv) __ftl_vec_put(nv, move(v[i]));
-    else __ftl_vec_put(nv, v[i]);
+    else __ftl_vec_put(nv, static_cast<const E&>(v[i]));
   v.swap(nv);
 }
 template <class V, class T> void __ftl_insert_n(V& v, long at, long n, const T& x) {
@@ -309,7 +310,8 @@ template <bool End = false, class V, class It> void __ftl_insert_range(V& v, lon
         __ftl_vec_insert_copy((char*)&v, at, (const char*)src, k, (long)sizeof(T));
         return;
       }
-      __ftl_insert_k<End>(v, at, k, f);
+      if constexpr (requires { f[0L]; }) __ftl_insert_k<End>(v, at, k, f);
+      else __ftl_insert_k<End>(v, at, k, __ftl_fwd_at<It>{f, f});
       return;
     }
   }
@@ -367,6 +369,7 @@ template <class C> struct __ftl_str_members {
     return n;
   }
   template <class Op> void resize_and_overwrite(unsigned long n, Op op) {
+    if (n > __s().max_size()) throw length_error("basic_string::_M_create");
     if ((long)n > __ftl_slen(__r())) __ftl_str_reserve(__r(), (long)n);
     long k = (long)static_cast<Op&&>(op)(__ftl_sdata(__r()), static_cast<unsigned long&&>(n));
     if (__r()->cap < 0) __ftl_ssetlen(__r(), k);
@@ -607,6 +610,18 @@ inline void* __ftl_new_handled(unsigned long n, unsigned long a, bool nothrow) {
     else if (!__ftl_new_handler_nothrow()) return nullptr;
   }
 }
+inline void* __ftl_opnew(unsigned long n) { return __ftl_new_handled(n, 0, false); }
+inline void* __ftl_opnew(unsigned long n, const nothrow_t&) noexcept { return __ftl_new_handled(n, 0, true); }
+inline void* __ftl_opnew(unsigned long n, align_val_t a) { return __ftl_new_handled(n, (unsigned long)a, false); }
+inline void* __ftl_opnew(unsigned long n, align_val_t a, const nothrow_t&) noexcept { return __ftl_new_handled(n, (unsigned long)a, true); }
+inline void* __ftl_opnew(unsigned long, void* p) noexcept { return p; }
+inline void __ftl_opdel(void* p) noexcept { free(p); }
+inline void __ftl_opdel(void* p, unsigned long) noexcept { free(p); }
+inline void __ftl_opdel(void* p, const nothrow_t&) noexcept { free(p); }
+inline void __ftl_opdel(void* p, align_val_t) noexcept { free(p); }
+inline void __ftl_opdel(void* p, unsigned long, align_val_t) noexcept { free(p); }
+inline void __ftl_opdel(void* p, align_val_t, const nothrow_t&) noexcept { free(p); }
+inline void __ftl_opdel(void*, void*) noexcept {}
 inline void* __ftl_new_nothrow_via(void* (*f)(unsigned long), unsigned long n) noexcept {
   try {
     return f(n);
@@ -671,7 +686,9 @@ void __ftl_throw_bad_function_call() { throw bad_function_call(); }
 [[ftl::hooks(rt_callable_manage = __ftl_callable_manage)]];
 void* __ftl_callable_manage(long id, void* obj, int op);
 class type_info;
-[[ftl::hooks(fn_base = __ftl_function_base, fn_id = __id, fn_obj = __obj, fn_x = __x)]];
+[[ftl::hooks(fn_base = __ftl_function_base, fn_ttp = __ftl_function_ttp, fn_move_ttp = __ftl_move_function_ttp, fn_id = __id, fn_obj = __obj, fn_x = __x)]];
+template <class S> struct __ftl_function_ttp;
+template <class S> struct __ftl_move_function_ttp;
 template <class S> struct __ftl_function_base;
 template <class R, class... A> struct __ftl_function_base<R(A...)> {
   using __ftl_relocatable = void;
