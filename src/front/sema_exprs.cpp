@@ -1474,7 +1474,7 @@ Expr* Parser::vec_sse(ExprKind op, Type* vt, Type* rt, Var* a, Var* b, Expr*& se
     vec_shape(vt, e, vn);
     bool fp = e->is_float(), va = is_vec(a->ty), vb = is_vec(b->ty);
     int li = e->size == 1 ? 0 : e->size == 2 ? 1 : e->size == 4 ? 2 : 3;
-    if (!target_has_x86_vector_ops || vt->size % 16 || vt->size > 64
+    if (!target_has_x86_vector_ops || vt->size % 16 || vt->size > 256
         || !runtime_func("__builtin_ftl_vop"))
         return nullptr;
     bool cmp = op >= ExprKind::Eq && op <= ExprKind::Ge, shift = op == ExprKind::Shl || op == ExprKind::Shr;
