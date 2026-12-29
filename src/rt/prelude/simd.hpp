@@ -130,7 +130,10 @@ template <class T, class A> struct simd {
   T& operator[](long i) { return __v[i]; }
   T operator[](long i) const { return __v[i]; }
   simd operator+() const { return *this; }
-  simd operator-() const { return simd(-__v); }
+  simd operator-() const {
+    if constexpr (sizeof(T) <= 8) return simd(-__v);
+    else { simd r{}; for (int i = 0; i < A::size; ++i) r[i] = -__v[i]; return r; }
+  }
   simd operator~() const requires is_integral_v<T> { return simd(~__v); }
   mask_type operator!() const { return *this == simd(0); }
   simd& operator++() { return *this += simd(1); }
@@ -201,6 +204,7 @@ template <class U, class T, class A> auto static_simd_cast(const simd<T, A>& x) 
     else { U r{}; for (int i = 0; i < A::size; ++i) r[i] = static_cast<typename U::value_type>(x[i]); return r; }
   }
 }
+namespace __proposed { using std::experimental::static_simd_cast; }
 template <class U, class T, class A, class D = typename decltype(static_simd_cast<U>(declval<simd<T, A>>()))::value_type>
 requires __simd_preserves<T, D>
 auto simd_cast(const simd<T, A>& x) {
