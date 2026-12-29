@@ -233,13 +233,13 @@ class string_view {
   constexpr unsigned long length() const { return __n; }
   constexpr unsigned long max_size() const { return 0x3ffffffffffffffbUL; }
   constexpr bool empty() const { return __n == 0; }
-  constexpr const char& operator[](unsigned long i) const { return __p[i]; }
+  constexpr const char& operator[](unsigned long i) const { return __p[(__builtin_ftl_hardened() ? __ftl_hard_index((long)i, (long)__n) : (long)i)]; }
   constexpr const char& at(unsigned long i) const {
     if (i >= __n) __ftl_sv_range("basic_string_view::at: __pos (which is %lu) >= this->size() (which is %lu)", i, __n);
     return __p[i];
   }
-  constexpr const char& front() const { return __p[0]; }
-  constexpr const char& back() const { return __p[__n - 1]; }
+  constexpr const char& front() const { return __p[(__builtin_ftl_hardened() ? __ftl_hard_index((long)0, (long)__n) : (long)0)]; }
+  constexpr const char& back() const { return __p[(__builtin_ftl_hardened() ? __ftl_hard_index((long)(__n - 1), (long)__n) : (long)(__n - 1))]; }
   constexpr const char* data() const { return __p; }
   constexpr void remove_prefix(unsigned long k) { __p += k; __n -= k; }
   constexpr void remove_suffix(unsigned long k) { __n -= k; }
@@ -349,7 +349,7 @@ template <class T, class It> void __ftl_vec_extend(vector<T>& v, It f, It l, uns
     else if constexpr (is_pointer_v<It>) for (unsigned long i = 0; i < k; i++) d[i] = static_cast<T>(f[i]);
     else for (unsigned long i = 0; i < k; i++, (void)++f) d[i] = static_cast<T>(*f);
     r->n += (long)k;
-  } else if constexpr (is_rvalue_reference_v<decltype(*f)>) {
+  } else if constexpr (is_rvalue_reference_v<decltype(*f)> && is_move_constructible_v<T>) {
     for (; f != l; ++f) v.emplace_back(*f);
   } else {
     for (; f != l; ++f, (void)++d) {
@@ -362,6 +362,14 @@ template <class V, class It, bool R20 = false> requires requires(It i) { *i; ++i
   if constexpr (is_same_v<V, string> && is_pointer_v<It> && sizeof(remove_cvref_t<decltype(*f)>) == 1
                 && !is_same_v<remove_cvref_t<decltype(*f)>, bool>) {
     v.assign((const char*)f, (unsigned long)(l - f));
+    return;
+  }
+  if constexpr (is_same_v<V, string> && __ftl_seg_v<It> && is_same_v<remove_cvref_t<decltype(*f)>, char>) {
+    const auto count = static_cast<unsigned long>(l - f);
+    v.resize_and_overwrite(count, [&](char* target, unsigned long) {
+      std::copy(f, l, target);
+      return count;
+    });
     return;
   }
   v.clear();
@@ -379,7 +387,8 @@ template <class V, class It, bool R20 = false> requires requires(It i) { *i; ++i
     if constexpr (requires { l - f; }) n = (unsigned long)(l - f);
     else for (It i = f; i != l; ++i) ++n;
     if (!n) return;
-    v.reserve(n);
+    if constexpr (is_move_constructible_v<typename V::value_type>) v.reserve(n);
+    else v.__fresh(n);
     if constexpr (is_class_v<typename V::value_type>) try {
         __ftl_vec_extend(v, f, l, n);
       } catch (...) {
@@ -387,23 +396,22 @@ template <class V, class It, bool R20 = false> requires requires(It i) { *i; ++i
         throw;
       }
     else __ftl_vec_extend(v, f, l, n);
-    return;
-  }
-
-  if constexpr (is_pointer_v<It>) {
-    if (l - f > 0) v.reserve((unsigned long)(l - f));
-  } else if constexpr (R20 ? __ftl_fwd20<It>() : __ftl_fwd17<It>()) {
-    unsigned long n = 0;
-    for (It i = f; i != l; ++i) ++n;
-    if (n) v.reserve(n);
-  }
-  if constexpr (is_class_v<typename V::value_type>) try {
-      for (; f != l; ++f) v.emplace_back(*f);
-    } catch (...) {
-      v.clear();
-      throw;
+  } else {
+    if constexpr (is_pointer_v<It>) {
+      if (l - f > 0) v.reserve((unsigned long)(l - f));
+    } else if constexpr (R20 ? __ftl_fwd20<It>() : __ftl_fwd17<It>()) {
+      unsigned long n = 0;
+      for (It i = f; i != l; ++i) ++n;
+      if (n) v.reserve(n);
     }
-  else for (; f != l; ++f) v.push_back(*f);
+    if constexpr (is_class_v<typename V::value_type>) try {
+        for (; f != l; ++f) v.emplace_back(*f);
+      } catch (...) {
+        v.clear();
+        throw;
+      }
+    else for (; f != l; ++f) v.push_back(*f);
+  }
 }
 template <class V, class R> void __ftl_range_assign(V& v, from_range_t, R&& r) {
   if constexpr (is_same_v<decltype(__ftl_rb(r)), decltype(__ftl_re(r))>) __ftl_range_assign<V, decltype(__ftl_rb(r)), true>(v, __ftl_rb(r), __ftl_re(r));
@@ -548,8 +556,8 @@ struct array {
   typedef __ftl_rev<T> reverse_iterator;
   typedef __ftl_rev<const T> const_reverse_iterator;
   T __a[N];
-  T& operator[](long i) { return __a[i]; }
-  const T& operator[](long i) const { return __a[i]; }
+  T& operator[](long i) { return __a[(__builtin_ftl_hardened() ? __ftl_hard_index((long)i, (long)N) : (long)i)]; }
+  const T& operator[](long i) const { return __a[(__builtin_ftl_hardened() ? __ftl_hard_index((long)i, (long)N) : (long)i)]; }
   T& at(long i) {
     if ((unsigned long)i >= N) __ftl_oor_fail("array::at: __n", "", " (which is ", (unsigned long)i, ") >= _Nm (which is ", N);
     return __a[i];
@@ -567,7 +575,7 @@ struct array {
   void swap(array& o) noexcept(N == 0 || is_nothrow_swappable_v<T>) {
     for (unsigned long i = 0; i < N; i++) __ftl_adl_swap(__a[i], o.__a[i]);
   }
-  friend void swap(array& x, array& y) noexcept(N == 0 || is_nothrow_swappable_v<T>) requires(N > 0 && is_swappable_v<T> && !__ftl_movable_v<T>) {
+  friend void swap(array& x, array& y) noexcept(N == 0 || is_nothrow_swappable_v<T>) requires(N > 0 && !__ftl_movable_v<T> && is_swappable_v<T>) {
     x.swap(y);
   }
   T* data() { return &__a[0]; }
@@ -793,7 +801,7 @@ template <class... Ts> struct tuple {
   }
   void swap(tuple& o) noexcept((is_nothrow_swappable_v<Ts> && ...)) requires((is_swappable_v<Ts> && ...)) { __swap(*this, o, make_index_sequence<sizeof...(Ts)>{}); }
   friend void swap(tuple& x, tuple& y) noexcept((is_nothrow_swappable_v<Ts> && ...))
-    requires((is_swappable_v<Ts> && ...) && !(__ftl_movable_v<Ts> && ...)) { x.swap(y); }
+    requires(!(__ftl_movable_v<Ts> && ...) && (is_swappable_v<Ts> && ...)) { x.swap(y); }
   void swap(const tuple& o) const noexcept((is_nothrow_swappable_v<const Ts> && ...))
     requires((is_swappable_v<const Ts> && ...)) { __swap(*this, o, make_index_sequence<sizeof...(Ts)>{}); }
   friend void swap(const tuple& x, const tuple& y) noexcept((is_nothrow_swappable_v<const Ts> && ...))
@@ -901,9 +909,15 @@ bool operator<(const tuple<T...>& a, const tuple<U...>& b) { return __ftl_tup_lt
 template <class... T, class... U> requires(sizeof...(T) == sizeof...(U) && !is_same_v<tuple<T...>, tuple<U...>>)
 bool operator>(const tuple<T...>& a, const tuple<U...>& b) { return __ftl_tup_lt<0>(b, a); }
 template <class... T, class... U> requires(sizeof...(T) == sizeof...(U) && !is_same_v<tuple<T...>, tuple<U...>>)
-bool operator<=(const tuple<T...>& a, const tuple<U...>& b) { return !__ftl_tup_lt<0>(b, a); }
+bool operator<=(const tuple<T...>& a, const tuple<U...>& b) {
+  if constexpr (requires { (a <=> b) <= 0; }) return (a <=> b) <= 0;
+  else return !__ftl_tup_lt<0>(b, a);
+}
 template <class... T, class... U> requires(sizeof...(T) == sizeof...(U) && !is_same_v<tuple<T...>, tuple<U...>>)
-bool operator>=(const tuple<T...>& a, const tuple<U...>& b) { return !__ftl_tup_lt<0>(a, b); }
+bool operator>=(const tuple<T...>& a, const tuple<U...>& b) {
+  if constexpr (requires { (a <=> b) >= 0; }) return (a <=> b) >= 0;
+  else return !__ftl_tup_lt<0>(a, b);
+}
 template <class R, unsigned long I, class A, class B> R __ftl_tup_cmp(const A& a, const B& b) {
   if constexpr (I == __ftl_tuple_size<A>) return R(strong_ordering::equal);
   else if (R c = __ftl_tup3w(__builtin_ftl_field<I>(a), __builtin_ftl_field<I>(b)); c != 0) return c;
@@ -1133,16 +1147,16 @@ class optional : public __ftl_opt_range<optional<T>, T> {
     if (!__has) __ftl_throw_bad_optional();
     return static_cast<T&&>(__v);
   }
-  T& operator*() & { return __v; }
-  const T& operator*() const& { return __v; }
-  T&& operator*() && { return static_cast<T&&>(__v); }
-  const T&& operator*() const&& { return static_cast<const T&&>(__v); }
+  T& operator*() & { return __builtin_ftl_hardened() ? (void)__ftl_hard_index(0, __has) : (void)0, __v; }
+  const T& operator*() const& { return __builtin_ftl_hardened() ? (void)__ftl_hard_index(0, __has) : (void)0, __v; }
+  T&& operator*() && { return __builtin_ftl_hardened() ? (void)__ftl_hard_index(0, __has) : (void)0, static_cast<T&&>(__v); }
+  const T&& operator*() const&& { return __builtin_ftl_hardened() ? (void)__ftl_hard_index(0, __has) : (void)0, static_cast<const T&&>(__v); }
   const T&& value() const&& {
     if (!__has) __ftl_throw_bad_optional();
     return static_cast<const T&&>(__v);
   }
-  T* operator->() { return std::addressof(__v); }
-  const T* operator->() const { return std::addressof(__v); }
+  T* operator->() { return __builtin_ftl_hardened() ? (void)__ftl_hard_index(0, __has) : (void)0, std::addressof(__v); }
+  const T* operator->() const { return __builtin_ftl_hardened() ? (void)__ftl_hard_index(0, __has) : (void)0, std::addressof(__v); }
   template <class U = remove_cv_t<T>> T value_or(U&& d) const& {
     if (__has) return __v;
     return static_cast<T>(static_cast<U&&>(d));
@@ -1195,20 +1209,20 @@ class optional : public __ftl_opt_range<optional<T>, T> {
     }
   }
   template <class U> requires requires(const T& a, const U& b) { a == b; }
-  bool operator==(const optional<U>& o) const { return __has == o.__has && (!__has || __v == *o); }
+  bool operator==(const optional<U>& o) const { return __has != o.__has ? false : __has ? static_cast<bool>(__v == *o) : true; }
   template <class U> requires requires(const T& a, const U& b) { a != b; }
-  bool operator!=(const optional<U>& o) const { return __has != o.__has || (__has && __v != *o); }
+  bool operator!=(const optional<U>& o) const { return __has != o.__has ? true : __has ? static_cast<bool>(__v != *o) : false; }
   bool operator==(nullopt_t) const { return !__has; }
 #define __FTL_OPT_CMP(OP, E)                                                                        \
   template <class U> requires(!__ftl_is_opt<U> && !is_same_v<U, nullopt_t>                       \
                               && requires(const T& a, const U& b) { a OP b; })                \
   bool operator OP(const U& v) const { return E; }
-  __FTL_OPT_CMP(==, __has && __v == v)
-  __FTL_OPT_CMP(!=, !__has || __v != v)
-  __FTL_OPT_CMP(<, !__has || __v < v)
-  __FTL_OPT_CMP(>, __has && __v > v)
-  __FTL_OPT_CMP(<=, !__has || __v <= v)
-  __FTL_OPT_CMP(>=, __has && __v >= v)
+  __FTL_OPT_CMP(==, __has ? static_cast<bool>(__v == v) : false)
+  __FTL_OPT_CMP(!=, __has ? static_cast<bool>(__v != v) : true)
+  __FTL_OPT_CMP(<, __has ? static_cast<bool>(__v < v) : true)
+  __FTL_OPT_CMP(>, __has ? static_cast<bool>(__v > v) : false)
+  __FTL_OPT_CMP(<=, __has ? static_cast<bool>(__v <= v) : true)
+  __FTL_OPT_CMP(>=, __has ? static_cast<bool>(__v >= v) : false)
 };
 template <class T> optional(T) -> optional<T>;
 template <class T> class optional<T&> {
@@ -1246,27 +1260,27 @@ template <class T> class optional<T&> {
   }
   bool operator==(nullopt_t) const { return !__has; }
   template <class U> requires requires(const T& a, const U& b) { a == b; }
-  bool operator==(const optional<U>& o) const { return __has == o.__has && (!__has || *__p == *o); }
-  __FTL_OPT_CMP(==, __has && *__p == v)
-  __FTL_OPT_CMP(!=, !__has || *__p != v)
-  __FTL_OPT_CMP(<, !__has || *__p < v)
-  __FTL_OPT_CMP(>, __has && *__p > v)
-  __FTL_OPT_CMP(<=, !__has || *__p <= v)
-  __FTL_OPT_CMP(>=, __has && *__p >= v)
+  bool operator==(const optional<U>& o) const { return __has != o.__has ? false : __has ? static_cast<bool>(*__p == *o) : true; }
+  __FTL_OPT_CMP(==, __has ? static_cast<bool>(*__p == v) : false)
+  __FTL_OPT_CMP(!=, __has ? static_cast<bool>(*__p != v) : true)
+  __FTL_OPT_CMP(<, __has ? static_cast<bool>(*__p < v) : true)
+  __FTL_OPT_CMP(>, __has ? static_cast<bool>(*__p > v) : false)
+  __FTL_OPT_CMP(<=, __has ? static_cast<bool>(*__p <= v) : true)
+  __FTL_OPT_CMP(>=, __has ? static_cast<bool>(*__p >= v) : false)
 #undef __FTL_OPT_CMP
 };
 template <class U, class T> requires(!__ftl_is_opt<U> && !is_same_v<U, nullopt_t> && requires(const U& v, const optional<T>& o) { v == *o; })
-bool operator==(const U& v, const optional<T>& o) { return o.__has && v == *o; }
+bool operator==(const U& v, const optional<T>& o) { return o.__has ? static_cast<bool>(v == *o) : false; }
 template <class U, class T> requires(!__ftl_is_opt<U> && !is_same_v<U, nullopt_t> && requires(const U& v, const optional<T>& o) { v != *o; })
-bool operator!=(const U& v, const optional<T>& o) { return !o.__has || v != *o; }
+bool operator!=(const U& v, const optional<T>& o) { return o.__has ? static_cast<bool>(v != *o) : true; }
 template <class U, class T> requires(!__ftl_is_opt<U> && !is_same_v<U, nullopt_t> && requires(const U& v, const optional<T>& o) { v < *o; })
-bool operator<(const U& v, const optional<T>& o) { return o.__has && v < *o; }
+bool operator<(const U& v, const optional<T>& o) { return o.__has ? static_cast<bool>(v < *o) : false; }
 template <class U, class T> requires(!__ftl_is_opt<U> && !is_same_v<U, nullopt_t> && requires(const U& v, const optional<T>& o) { v > *o; })
-bool operator>(const U& v, const optional<T>& o) { return !o.__has || v > *o; }
+bool operator>(const U& v, const optional<T>& o) { return o.__has ? static_cast<bool>(v > *o) : true; }
 template <class U, class T> requires(!__ftl_is_opt<U> && !is_same_v<U, nullopt_t> && requires(const U& v, const optional<T>& o) { v <= *o; })
-bool operator<=(const U& v, const optional<T>& o) { return o.__has && v <= *o; }
+bool operator<=(const U& v, const optional<T>& o) { return o.__has ? static_cast<bool>(v <= *o) : false; }
 template <class U, class T> requires(!__ftl_is_opt<U> && !is_same_v<U, nullopt_t> && requires(const U& v, const optional<T>& o) { v >= *o; })
-bool operator>=(const U& v, const optional<T>& o) { return !o.__has || v >= *o; }
+bool operator>=(const U& v, const optional<T>& o) { return o.__has ? static_cast<bool>(v >= *o) : true; }
 template <class T, class U> requires requires(const T& a, const U& b) { a < b; }
 bool operator<(const optional<T>& x, const optional<U>& y) { return y.__has && (!x.__has || *x < *y); }
 template <class T, class U> requires requires(const T& a, const U& b) { a > b; }
