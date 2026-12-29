@@ -15,7 +15,7 @@ namespace Ftl {
     \
     X(sv_data) X(sv_size)                                                                              \
     \
-    X(fn_base) X(fn_id) X(fn_obj) X(fn_x) X(exc_obj) X(exc_type)                                       \
+    X(fn_base) X(fn_ttp) X(fn_move_ttp) X(fn_id) X(fn_obj) X(fn_x) X(exc_obj) X(exc_type)                                       \
     X(array_elems)                                                                                     \
     \
     X(lib_vector) X(lib_basic_string) X(lib_char_traits) X(lib_astring) X(lib_vec_members) X(lib_vec_types) \
@@ -76,7 +76,7 @@ constexpr bool hook_on_demand(usize id) {
         || id == usize(HookId::lib_map_btree);
 }
 
-inline StringView hook_name(usize i) {
+constexpr StringView hook_name(usize i) {
 #define FTL_HOOK_NAME(x) #x,
     static constexpr StringView names[] = {FTL_HOOKS(FTL_HOOK_NAME) FTL_NAMES(FTL_HOOK_NAME)
                                                FTL_ENTRIES(FTL_HOOK_NAME)};
