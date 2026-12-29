@@ -839,9 +839,6 @@ template <> struct __ftl_vmask<16> { using type = __int128; };
   friend __m operator op(const __ftl_gvec& a, const __ftl_gvec& b) { return __builtin_ftl_gvop(n, a, b); } \
   friend __m operator op(const __ftl_gvec& a, T b) { return __builtin_ftl_gvop(n, a, b); }                 \
   friend __m operator op(T a, const __ftl_gvec& b) { return __builtin_ftl_gvop(n, a, b); }
-template <class T> constexpr bool __ftl_vfp = (T)0.5 != 0;
-template <> constexpr bool __ftl_vfp<__int128> = false;
-template <> constexpr bool __ftl_vfp<unsigned __int128> = false;
 template <class T, int B> struct __ftl_gvec {
   static constexpr int __n = B / (int)sizeof(T);
   using __m = __ftl_gvec<typename __ftl_vmask<sizeof(T)>::type, B>;
@@ -849,7 +846,7 @@ template <class T, int B> struct __ftl_gvec {
   T& operator[](long i) { return __ftl_vg[i]; }
   const T& operator[](long i) const { return __ftl_vg[i]; }
   template <class U> operator __ftl_gvec<U, B>() const { return __builtin_bit_cast(__ftl_gvec<U, B>, *this); }
-  static constexpr bool __fp = __ftl_vfp<T>;
+  static constexpr bool __fp = is_floating_point_v<T>;
   static __ftl_gvec __splat(T x) {
     __ftl_gvec r;
     for (int i = 0; i < __n; ++i) r.__ftl_vg[i] = x;
