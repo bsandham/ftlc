@@ -110,7 +110,14 @@ template <class T, class A> struct simd {
   static constexpr unsigned long size() { return A::size; }
   simd() = default;
   template <class U> requires __simd_input<U, T>
-  simd(U x) : __v(__vec::__splat(T(x))) {}
+  simd(U x) {
+    if constexpr (__ftl_gv_simd && (sizeof(T) == 4 || sizeof(T) == 8)
+                  && (sizeof(__vec) == 16 || (sizeof(__vec) == 32 && __builtin_ftl_vector_bytes() == 32))) {
+      using I = typename __ftl_vmask<sizeof(T)>::type;
+      constexpr int kind = sizeof(T) | (sizeof(__vec) == 32 ? 256 : 0);
+      __builtin_ftl_vsplat(kind, &__v, __builtin_bit_cast(I, T(x)));
+    } else __v = __vec::__splat(T(x));
+  }
   template <class U> requires (__simd_preserves<U, T> && !is_same_v<T, U>)
   simd(const simd<U, A>& x) { for (int i = 0; i < A::size; ++i) __v[i] = T(x[i]); }
   explicit simd(__vec v) : __v(v) {}
