@@ -4642,9 +4642,9 @@ void Executable::write(const char* path) {
             link.relocs.push_back({u32(base + at), RelocKind::Abs32Code, false, -1, i64(base + to)});
     }
     if (!target_os_macos && opts_.pie) {
-        u32 align = 4096;
-        for (const auto& g : m.globals) align = max(align, g.align);
-        if (StartFixups need = start_fixups(link, m); need.relocates() || align > 4096) {
+        StartFixups need = start_fixups(link, m);
+        u32 align = need.image_align(4096);
+        if (need.relocates() || align > 4096) {
             FuncCode stub;
             emit_relocate(stub, need, align);
             link.entry = u32(text.size() * 4);
