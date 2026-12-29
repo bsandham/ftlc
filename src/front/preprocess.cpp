@@ -2200,7 +2200,7 @@ struct Preprocessor {
             end_trial();
             r = Plugin::find(arg) != nullptr;
         } else if (q == "__has_builtin") {
-            static const char* const lacks[] = {"__builtin_shufflevector", "__builtin_convertvector",
+            static const char* const lacks[] = {"__builtin_assoc_barrier", "__builtin_shufflevector", "__builtin_convertvector",
                 "__builtin_nondeterministic_value", "__builtin_is_implicit_lifetime", "__builtin_debugtrap",
                 "__builtin_readcyclecounter", "__builtin_counted_by_ref", "__builtin_preserve_access_index",
                 "__builtin_allow_runtime_check", "__builtin_align_up", "__builtin_align_down", "__builtin_is_aligned",
