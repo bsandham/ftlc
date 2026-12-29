@@ -284,15 +284,9 @@ long __FTL_NR_ioctl(long fd, long req, long arg, long, long, long) {
     case 0x540B: return __ftl_mac_ret(__darwin_tcflush(f, (int)arg + 1));
     case 0x5429: r = (unsigned long)__ftl_mac_ret(__darwin_tcgetsid(f));
       return (long)r < 0 ? (long)r : (*(int*)arg = (int)r, 0);
-    case 0x540E: r = 0x20007461; break;
-    case 0x540F: r = 0x40047477; break;
-    case 0x5410: r = 0x80047476; break;
-    case 0x5412: r = 0x80017472; break;
-    case 0x5413: r = 0x40087468; break;
-    case 0x5414: r = 0x80087467; break;
-    case 0x541B: r = 0x4004667f; break;
-    case 0x5421: r = 0x8004667e; break;
-    case 0x5422: r = 0x20007471; break;
+    case 0x540E: r = 0x20007461; break;  case 0x540F: r = 0x40047477; break;  case 0x5410: r = 0x80047476; break;
+    case 0x5412: r = 0x80017472; break;  case 0x5413: r = 0x40087468; break;  case 0x5414: r = 0x80087467; break;
+    case 0x541B: r = 0x4004667f; break;  case 0x5421: r = 0x8004667e; break;  case 0x5422: r = 0x20007471; break;
     case 0x8933:
       r = __darwin_if_nametoindex((const char*)arg);
       return r ? (*(int*)(arg + 16) = (int)r, 0) : -19;
@@ -874,11 +868,6 @@ void setprogname(const char* name) {
 }
 int* _NSGetArgc(void) { return &__ftl_argc; }
 char*** _NSGetArgv(void) { return &__ftl_argv; }
-int futimes(int fd, const struct timeval* t) {
-  struct timespec to[2];
-  for (int i = 0; t && i < 2; i++) to[i].tv_sec = t[i].tv_sec, to[i].tv_nsec = t[i].tv_usec * 1000L;
-  return futimens(fd, t ? to : 0);
-}
 typedef unsigned char uuid_t[16];
 int gethostuuid(uuid_t id, const struct timespec* wait) { return (int)__ftl_sysret(__ftl_mac_ret(__darwin_gethostuuid(id, wait))); }
 int fsctl(const char* path, unsigned long what, void* arg, unsigned flags) {

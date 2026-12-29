@@ -110,7 +110,14 @@ template <class T, class A> struct simd {
   static constexpr unsigned long size() { return A::size; }
   simd() = default;
   template <class U> requires __simd_input<U, T>
-  simd(U x) : __v(__vec::__splat(T(x))) {}
+  simd(U x) {
+    if constexpr (__ftl_gv_simd && (sizeof(T) == 4 || sizeof(T) == 8)
+                  && (sizeof(__vec) == 16 || (sizeof(__vec) == 32 && __builtin_ftl_vector_bytes() == 32))) {
+      using I = typename __ftl_vmask<sizeof(T)>::type;
+      constexpr int kind = sizeof(T) | (sizeof(__vec) == 32 ? 256 : 0);
+      __builtin_ftl_vsplat(kind, &__v, __builtin_bit_cast(I, T(x)));
+    } else __v = __vec::__splat(T(x));
+  }
   template <class U> requires (__simd_preserves<U, T> && !is_same_v<T, U>)
   simd(const simd<U, A>& x) { for (int i = 0; i < A::size; ++i) __v[i] = T(x[i]); }
   explicit simd(__vec v) : __v(v) {}
@@ -130,7 +137,10 @@ template <class T, class A> struct simd {
   T& operator[](long i) { return __v[i]; }
   T operator[](long i) const { return __v[i]; }
   simd operator+() const { return *this; }
-  simd operator-() const { return simd(-__v); }
+  simd operator-() const {
+    if constexpr (sizeof(T) <= 8) return simd(-__v);
+    else { simd r{}; for (int i = 0; i < A::size; ++i) r[i] = -__v[i]; return r; }
+  }
   simd operator~() const requires is_integral_v<T> { return simd(~__v); }
   mask_type operator!() const { return *this == simd(0); }
   simd& operator++() { return *this += simd(1); }
@@ -201,6 +211,7 @@ template <class U, class T, class A> auto static_simd_cast(const simd<T, A>& x) 
     else { U r{}; for (int i = 0; i < A::size; ++i) r[i] = static_cast<typename U::value_type>(x[i]); return r; }
   }
 }
+namespace __proposed { using std::experimental::static_simd_cast; }
 template <class U, class T, class A, class D = typename decltype(static_simd_cast<U>(declval<simd<T, A>>()))::value_type>
 requires __simd_preserves<T, D>
 auto simd_cast(const simd<T, A>& x) {
