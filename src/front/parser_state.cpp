@@ -521,7 +521,7 @@ int Parser::qual_chain_slow(usize k, usize* end, int ns) const {
         if ((s == S_std && !(own_std && own_std->kind == EntryKind::Namespace))
             || (is_ident(S_npos, k + 2) &&
                 peek(k + 3).kind != Tok::LParen && !own_npos(k, ns))) {
-            if (ns < 0) ns = -2;
+            if (ns < 0 || (ns == 0 && s == S_std)) ns = qual_std;
             k += 2;
             continue;
         }
@@ -633,7 +633,7 @@ const Entry* Parser::lookup_in(u32 ns, u32 sym, bool via_using, NsSeen* seen) co
     need_decl(sym);
     if (sym >= table_.size()) return nullptr;
     const auto& st = table_[sym];
-    const Entry* unnamed = nullptr;
+    const Entry *unnamed = nullptr, *lib = nullptr;
     for (usize i = st.size(); i-- > 0;) {
         if (st[i].depth != 0 || type_lookup_hides(st[i])) continue;
         if (view_filter_ && st[i].kind == EntryKind::Type && !st[i].rt && view_hides(st[i].p)) [[unlikely]]
@@ -646,6 +646,13 @@ const Entry* Parser::lookup_in(u32 ns, u32 sym, bool via_using, NsSeen* seen) co
         bool via_unnamed = false;
         while (n != ns && n && nss_[n].inl) via_unnamed |= nss_[n].sym == 0, n = nss_[n].parent;
         if (n != ns) continue;
+        // A std template stored at global scope must not hide a ::name imported
+        // by a using-directive (including the implicit one for an unnamed namespace).
+        if (!ns && via_using && st[i].rt && st[i].kind == EntryKind::Template
+            && (unnamed || !nss_[ns].usings.empty()) && !in_runtime() && !global_lib_usings_.contains(sym)) {
+            lib = &st[i];
+            break;
+        }
         if (!via_unnamed) return &st[i];
         if (!unnamed) unnamed = &st[i];
     }
@@ -659,6 +666,7 @@ const Entry* Parser::lookup_in(u32 ns, u32 sym, bool via_using, NsSeen* seen) co
                 if (const Entry* e = lookup_in(u, sym, true, seen)) return e;
         }
     }
+    if (lib) return lib;
     if (via_using && ns && nss_[ns].using_std_pos
         && (nss_[ns].using_std_pos == SIZE_MAX || using_visible(nss_[ns].using_std_pos)))
         for (usize i = st.size(); i-- > 0;)
