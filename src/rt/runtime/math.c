@@ -166,7 +166,7 @@ int isnan(double x) { return x != x; }
 int isinf(double x) { unsigned long u = *(unsigned long*)&x; return (u << 1) == 0xffe0000000000000UL; }
 int __ftl_isinf_sign(double x) { return isinf(x) ? (*(long*)&x < 0 ? -1 : 1) : 0; }
 int isfinite(double x) { unsigned long u = *(unsigned long*)&x; return (u << 1) < 0xffe0000000000000UL; }
-int isnormal(double x) { double a = x < 0 ? -x : x; return isfinite(x) && a >= 2.2250738585072014e-308; }
+int isnormal(double x) { unsigned long u = *(unsigned long*)&x; return ((u >> 52) & 0x7ff) - 1 < 0x7fe; }
 int signbit(double x) { long b = *(long*)&x; return b < 0; }
 double copysign(double x, double y) { long a = *(long*)&x; long b = *(long*)&y; a = (a & 0x7fffffffffffffffL) | (b & (long)0x8000000000000000UL); return *(double*)&a; }
 double ldexp(double x, int k) { return __ftl_ldexp(x, k); }
@@ -863,20 +863,19 @@ double logb(double x) {
   if (isinf(x)) return __builtin_inf();
   return (double)ilogb(x);
 }
+// Inspect the magnitude bits so classification cannot signal on a NaN, even in vectorized loops.
 int fpclassify(double x) {
-  if (x != x) return 0;
-  if (isinf(x)) return 1;
-  if (x == 0) return 2;
-  double a = x < 0 ? -x : x;
-  return a < 2.2250738585072014e-308 ? 3 : 4;
+  unsigned long a = *(unsigned long*)&x & 0x7fffffffffffffffUL;
+  if (a >= 0x7ff0000000000000UL) return a == 0x7ff0000000000000UL;
+  if (a < 0x0010000000000000UL) return a ? 3 : 2;
+  return 4;
 }
 int issubnormal(double x) { return fpclassify(x) == 3; }
 int __ftl_fpclassifyf(float x) {
-  if (x != x) return 0;
-  float a = x < 0 ? -x : x;
-  if (a > 3.40282347e+38f) return 1;
-  if (x == 0) return 2;
-  return a < 1.17549435e-38f ? 3 : 4;
+  unsigned a = *(unsigned*)&x & 0x7fffffff;
+  if (a >= 0x7f800000) return a == 0x7f800000;
+  if (a < 0x00800000) return a ? 3 : 2;
+  return 4;
 }
 int __ftl_issignalingf(float x) {
   unsigned b = *(unsigned*)&x;
