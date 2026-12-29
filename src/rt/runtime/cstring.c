@@ -280,7 +280,7 @@ char* setlocale(int cat, const char* loc) {
     if (cat == 6 || cat == 0) __ftl_set_ctype(1);
     return (char*)(loc[2] == 'u' ? "C.utf8" : "C.UTF-8");
   }
-  if (!*loc || (loc[0] == 'C' && (!loc[1] || loc[1] == '.')) || !strcmp(loc, "POSIX")) {
+  if (!*loc || (loc[0] == 'C' && !loc[1]) || !strcmp(loc, "POSIX")) {
     if (cat == 6 || cat == 0) __ftl_set_ctype(0);
     return (char*)"C";
   }
@@ -313,7 +313,8 @@ struct __locale_struct __ftl_c_locale;
 locale_t __ftl_cur_locale = (locale_t)-1L;
 locale_t newlocale(int mask, const char* loc, locale_t base) {
   (void)mask, (void)base;
-  if (!*loc || (loc[0] == 'C' && (!loc[1] || loc[1] == '.')) || !strcmp(loc, "POSIX")) return &__ftl_c_locale;
+  if (!*loc || (loc[0] == 'C' && !loc[1]) || !strcmp(loc, "POSIX") || !strcmp(loc, "C.UTF-8") || !strcmp(loc, "C.utf8"))
+    return &__ftl_c_locale;
   errno = 2;
   return 0;
 }
@@ -325,7 +326,15 @@ locale_t uselocale(locale_t l) {
   return old;
 }
 typedef int nl_item;
+extern const char* __ftl_wday_name[7];
+extern const char* __ftl_mon_name[12];
 char* nl_langinfo(nl_item item) {
+  static const char* const time_text[] = {"AM", "PM", "%a %b %e %H:%M:%S %Y", "%m/%d/%y", "%H:%M:%S", "%I:%M:%S %p"};
+  static const char ab[] = "Sun\0Mon\0Tue\0Wed\0Thu\0Fri\0Sat\0Jan\0Feb\0Mar\0Apr\0May\0Jun\0Jul\0Aug\0Sep\0Oct\0Nov\0Dec";
+  unsigned t = (unsigned)item - 131072;
+  if (t < 44)
+    return (char*)(t < 7 ? ab + 4 * t : t < 14 ? __ftl_wday_name[t - 7] : t < 26 ? ab + 4 * (t - 7)
+                   : t < 38 ? __ftl_mon_name[t - 26] : time_text[t - 38]);
   switch (item) {
     case 14: return (char*)(__ftl_utf8_loc ? "UTF-8" : "ANSI_X3.4-1968");
     case 65536: return (char*)".";
@@ -765,11 +774,18 @@ int strerror_r(int e, char* buf, unsigned long n) {
   unsigned long len = strlcpy(buf, m, n);
   return m == __ftl_strerror_buf ? 22 : len >= n ? 34 : 0;
 }
+#endif
+#ifndef __cplusplus
 char* __ftl_strerror_gnu(int e, char* buf, unsigned long n) {
   char* m = strerror(e);
   if (m != __ftl_strerror_buf) return m;
   strlcpy(buf, m, n);
   return buf;
+}
+int __ftl_strerror_xsi(int e, char* buf, unsigned long n) {
+  char* m = strerror(e);
+  unsigned long len = strlcpy(buf, m, n);
+  return m == __ftl_strerror_buf ? 22 : len >= n ? 34 : 0;
 }
 #endif
 const char* strerrordesc_np(int e) {
@@ -917,6 +933,25 @@ int isprint(int c) { return c >= 32 && c < 127 ? 16384 : 0; }
 int isgraph(int c) { return c > 32 && c < 127 ? 32768 : 0; }
 int isblank(int c) { return c == ' ' || c == '\t' ? 1 : 0; }
 int isascii(int c) { return c >= 0 && c < 128; }
+int isalnum_l(int c, locale_t l) { return (void)l, isalnum(c); }
+int isalpha_l(int c, locale_t l) { return (void)l, isalpha(c); }
+int isblank_l(int c, locale_t l) { return (void)l, isblank(c); }
+int iscntrl_l(int c, locale_t l) { return (void)l, iscntrl(c); }
+int isdigit_l(int c, locale_t l) { return (void)l, isdigit(c); }
+int isgraph_l(int c, locale_t l) { return (void)l, isgraph(c); }
+int islower_l(int c, locale_t l) { return (void)l, islower(c); }
+int isprint_l(int c, locale_t l) { return (void)l, isprint(c); }
+int ispunct_l(int c, locale_t l) { return (void)l, ispunct(c); }
+int isspace_l(int c, locale_t l) { return (void)l, isspace(c); }
+int isupper_l(int c, locale_t l) { return (void)l, isupper(c); }
+int isxdigit_l(int c, locale_t l) { return (void)l, isxdigit(c); }
+int tolower_l(int c, locale_t l) { return (void)l, tolower(c); }
+int toupper_l(int c, locale_t l) { return (void)l, toupper(c); }
+int strcoll_l(const char* a, const char* b, locale_t l) { return (void)l, strcmp(a, b); }
+unsigned long strxfrm_l(char* d, const char* s, unsigned long n, locale_t l) { return (void)l, strxfrm(d, s, n); }
+int strcasecmp_l(const char* a, const char* b, locale_t l) { return (void)l, strcasecmp(a, b); }
+int strncasecmp_l(const char* a, const char* b, unsigned long n, locale_t l) { return (void)l, strncasecmp(a, b, n); }
+char* strerror_l(int e, locale_t l) { return (void)l, strerror(e); }
 unsigned long __ftl_strtou(const char* s, char** end, int base, int* neg, int* ok) {
   const char* p = s;
   if (base < 0 || base == 1 || base > 36) {
@@ -1175,7 +1210,7 @@ float strtof(const char* s, char** end) {
 }
 double strtod_l(const char* s, char** end, locale_t l) { return (void)l, __ftl_strtod_p(s, end, 0); }
 float strtof_l(const char* s, char** end, locale_t l) { return (void)l, (float)__ftl_strtod_p(s, end, 1); }
-double __ftl_strtod_p(const char* s, char** end, int fl) {
+__attribute__((noinline)) double __ftl_strtod_p(const char* s, char** end, int fl) {
   const char* p = s;
   while (__ftl_isspace(*p)) p++;
   int neg = 0;

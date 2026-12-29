@@ -1,5 +1,41 @@
 # Changes
 
+## 0.5.5 (2026-12-29)
+
+- Many more Linux library names: the `<linux/input.h>`, netlink, capability and `<linux/hidraw.h>` definitions, the extended-attribute calls, `dup3`, `waitid`, `copy_file_range`, `setns`, `unshare`, the `*64` file functions and others. `__has_include` finds the Linux headers the library provides.
+- `__builtin_clear_padding`, `__cxa_demangle`.
+- `std::print` and `std::println` are declared only with `<print>`.
+- A `switch` on a floating-point or pointer value is an error, as in GCC and Clang (it was a warning).
+- The release has FTLC itself as a WebAssembly module (experimental): `ftlc-wasm64-wasi.wasm` and `ftlc-wasm32-wasi.wasm`.
+- Various bug fixes and performance improvements.
+
+## 0.5.4 (2026-12-29)
+
+- `musttail` (`__attribute__((musttail))`, `[[gnu::musttail]]`, `[[clang::musttail]]`): the call is a jump when all its arguments are passed in registers, at `-O0` too on x86-64 and WebAssembly; any other `musttail` call gets a `-Wmusttail` warning that says why.
+- An explicit `-O` on a command that links object files is the level of that link.
+- Various bug fixes and performance improvements.
+
+## 0.5.3 (2026-12-28)
+
+- More Linux library names: `close_range`, `mkdirat`, `fchmodat`, `preadv`, `pwritev`, `splice`, `sendfile`, `<linux/openat2.h>` and others.
+- Various bug fixes and performance improvements.
+
+## 0.5.2 (2026-12-28)
+
+- Various bug fixes and performance improvements.
+
+## 0.5.1 (2026-12-28)
+
+- Various bug fixes and performance improvements.
+
+## 0.5.0 (2026-12-28)
+
+- Static position-independent executables with `-pie`.
+- The C++17 Bessel functions (`std::cyl_bessel_j` and the others).
+- `[[likely]]` and `[[unlikely]]` on `case` labels, and `__builtin_expect` on a `switch` value, are honored.
+- arm64 Linux: `ftlc` and the programs it builds run on ARMv8.0 CPUs (Raspberry Pi 3 and 4); inline assembly for hints, barriers and system registers.
+- Various bug fixes and performance improvements.
+
 ## 0.4.28 (2026-12-27)
 
 - Various bug fixes and performance improvements.
