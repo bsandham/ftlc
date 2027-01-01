@@ -710,9 +710,18 @@ bool Parser::deduces_from(Type* p, Type* a) {
     return d.type(p, a);
 }
 
-bool Parser::alias_constraints_hold(TemplateDef* alias, Type* p, Type* a) {
+void Parser::check_alias_deduction(TemplateDef* alias, Type* p, Type* a, SrcLoc loc) {
     Deduction d(*this, alias->params.size());
-    return d.type(p, a) && check_constraints(alias, d.out);
+    if (!d.type(p, a)) fatal(loc, "deduced '{}', which the alias template does not name", Types::display(a));
+    // A dependent argument such as N / sizeof(T) was a wildcard in the pattern.
+    // Substitute the deduced arguments to check the actual specialization.
+    if (d.nondeduced) {
+        for (usize i = 0; i < d.out.size(); ++i)
+            if (!d.bound[i]) d.out[i] = template_args(alias, Vec<TArg>(d.out.begin(), d.out.begin() + i), i + 1).back();
+        if (!same_type(instantiate_class(alias, d.out), a))
+            fatal(loc, "deduced '{}', which the alias template does not name", Types::display(a));
+    } else if (alias->constraints() && !check_constraints(alias, d.out))
+        fatal(loc, "deduced '{}', for which the alias template's constraints are not satisfied", Types::display(a));
 }
 
 Type* Parser::ctad_inherited(TemplateDef* td, Vec<Expr*>& args, bool copy_init, Vec<ConvSeq>& ranks, int depth0) {

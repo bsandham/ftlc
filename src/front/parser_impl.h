@@ -1886,7 +1886,7 @@ class Parser : TokenCursor, ParseState, SoftState {
     Type* member_class_at(Type* inst, usize* j);
     bool match_partial(TemplateDef* td, TemplateDef* ps, const Vec<TArg>& args, Vec<TArg>& result);
     bool deduces_from(Type* p, Type* a);
-    bool alias_constraints_hold(TemplateDef* alias, Type* p, Type* a);
+    void check_alias_deduction(TemplateDef* alias, Type* p, Type* a, SrcLoc loc);
     UnorderedMap<const Type*, TemplateDef*> ctad_alias_;
     Type* ctad_inherited(TemplateDef* td, Vec<Expr*>& args, bool copy_init, Vec<ConvSeq>& ranks, int depth0 = 0);
     UnorderedMap<TemplateDef*, usize> no_inherit_;
@@ -3158,12 +3158,7 @@ class Parser : TokenCursor, ParseState, SoftState {
     Type* ctad_deduce(Type* ph, Vec<Expr*>& args, SrcLoc loc, bool paren = false, bool copy_init = false) {
         Type* r = ph->base ? ctad_deduce_alias(ph, args, loc, paren, copy_init) : ctad_deduce_class(ph, args, loc, paren, copy_init);
         complete_lazy(r);
-        if (ph->base) {
-            if (!deduces_from(ph->base, r))
-                fatal(loc, "deduced '{}', which the alias template does not name", Types::display(r));
-            if (auto it = ctad_alias_.find(ph); it != ctad_alias_.end() && !alias_constraints_hold(it->second, ph->base, r))
-                fatal(loc, "deduced '{}', for which the alias template's constraints are not satisfied", Types::display(r));
-        }
+        if (ph->base) check_alias_deduction(ctad_alias_.at(ph), ph->base, r, loc);
         return r;
     }
     Type* ctad_deduce_class(Type* ph, Vec<Expr*>& args, SrcLoc loc, bool paren, bool copy_init, const CtadFixed* fixed = nullptr) {

@@ -5885,6 +5885,7 @@ TemplateDef* Parser::alias_ctad_target(TemplateDef* td, Type** pattern) {
             args.back().vph = 1;
         }
     }
+    Override pattern_mode(in_pattern_, true);
     Type* t = instantiate_class(td, args);
     if (t && t->is_vector() && t->sd && t->sd->tmpl && is_vector_template(t->sd->tmpl) && args.size() == 1
         && t->base == args[0].ty)
