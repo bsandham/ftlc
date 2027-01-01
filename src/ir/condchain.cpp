@@ -3,6 +3,7 @@
 
 #include "ir/cfg.h"
 #include "ir/passes.h"
+#include "ir/util.h"
 
 namespace Ftl::IR {
 namespace {
@@ -190,6 +191,10 @@ bool fold_branch_conditions(Function& f, bool one_bit_ranges_only) {
             n = 0;
             for (Inst* i : b2->insts) {
                 if (i == t2) continue;
+                // Keep a signalling comparison behind its NaN guard.
+                if (i->op >= Op::FLt && i->op <= Op::FGe
+                    && (excludes_nan(t1->ops[0], side == 0, i->ops[0]) || excludes_nan(t1->ops[0], side == 0, i->ops[1])))
+                    return false;
                 bool w = (i->op == Op::Mul && sign_test(t1->ops[0]) && sign_test(t2->ops[0]))
                     || (wide && (i->op == Op::Mul || i->op == Op::Rotl
                         || ((i->op == Op::URem || i->op == Op::SRem) && i->ops[1]->is_const() && i->ops[1]->imm != 0

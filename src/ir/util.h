@@ -70,6 +70,13 @@ inline bool rounds_by_mode(const Inst* i) {
         || (i->op == Op::FRound && (i->imm & 7) == 4);
 }
 
+// On the true edge of x == x (or the false edge of x != x), x is ordered.
+// Two such tests can already have been folded into one branch.
+inline bool excludes_nan(const Inst* c, bool taken, const Inst* x) {
+    auto test = [&](const Inst* v) { return v->op == (taken ? Op::FEq : Op::FNe) && v->ops[0] == x && v->ops[1] == x; };
+    return test(c) || (c->op == (taken ? Op::And : Op::Or) && (test(c->ops[0]) || test(c->ops[1])));
+}
+
 inline bool raises_fp_flag(const Inst* i) {
 #define FTL_RAISES(b) \
     (b(Op::FToSI) | b(Op::FLt) | b(Op::FLe) | b(Op::FGt) | b(Op::FGe) | b(Op::FMin) | b(Op::FMax) | b(Op::FMinNum) | b(Op::FMaxNum) | b(Op::FExt))

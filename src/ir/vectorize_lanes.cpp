@@ -173,6 +173,7 @@ class LanesVectorizer : public LoopDriver<LanesVectorizer> {
     Block* latch_ = nullptr;
     Vec<Block*> region_;
     ValueMap flat_;
+    Vec<Inst*> quiet_cmps_;
     Block* flat_block_ = nullptr;
     int paths_ = 0;
     bool xmm_ = false, scalar_entered_ = false, entered_below_ = false;
@@ -305,19 +306,13 @@ class LanesVectorizer : public LoopDriver<LanesVectorizer> {
             case LaneOp::Le: l.op = LaneOp::Gt; break;
             case LaneOp::GtU: l.op = LaneOp::LeU; break;
             case LaneOp::LeU: l.op = LaneOp::GtU; break;
-            case LaneOp::FCmp: l.imm = negated_pred(l.imm); break;
+            case LaneOp::FCmp: l.imm ^= 4; break; // Complement the AVX predicate, keeping its signalling mode.
             case LaneOp::Xor:
                 if (is_const(l.b, -1)) return l.a;
                 [[fallthrough]];
             default: return ranged(LaneOp::Xor, l.scalar, m, constant(l.scalar, -1), -1, 0);
         }
         return add(l);
-    }
-    static i64 negated_pred(i64 p) {
-        static constexpr u8 pairs[][2] = {{0x00, 0x04}, {0x01, 0x05}, {0x02, 0x06}, {0x0E, 0x0A}, {0x0D, 0x09}};
-        for (auto [x, y] : pairs)
-            if (p == x || p == y) return p == x ? y : x;
-        return p;
     }
 
     int equal_bits(i32 a, i32 b) {
@@ -757,7 +752,9 @@ class LanesVectorizer : public LoopDriver<LanesVectorizer> {
         if (is_int_compare(i->op)) return boolean(compare(i->op, i32(ty_size(i->ops[0]->ty)), o[0], o[1]));
         if (is_fcompare(i->op)) {
             static constexpr u8 pred[] = {0x00, 0x04, 0x01, 0x02, 0x0E, 0x0D};
-            i32 m = ranged(LaneOp::FCmp, 4, o[0], o[1], -1, 0, pred[int(i->op) - int(Op::FEq)]);
+            int p = pred[int(i->op) - int(Op::FEq)];
+            if (contains(quiet_cmps_, i)) p |= 0x10;
+            i32 m = ranged(LaneOp::FCmp, 4, o[0], o[1], -1, 0, p);
             at(m).w = single(o[0]) && single(o[1]) ? 4 : 8;
             return boolean(m);
         }
@@ -2324,11 +2321,26 @@ class LanesVectorizer : public LoopDriver<LanesVectorizer> {
         }
         return true;
     }
+    // Flattening executes ordered comparisons even on lanes excluded by a NaN check.
+    // Only use a quiet predicate if neither operand can be NaN on the original path.
+    static bool ordered(const Inst* v, Block* x, Block* h, usize pre) {
+        if (v->op == Op::FConst) return !__builtin_isnan(v->fimm);
+        for (usize n = 0; n < max_region && x != v->block; ++n) {
+            if (x != h && x->preds.size() != 1) break;
+            Block* p = x->preds[x == h ? pre : 0];
+            if (p->terminator()->op == Op::CondBr && p->succs[0] != p->succs[1]
+                && excludes_nan(p->terminator()->ops[0], p->succs[0] == x, v))
+                return true;
+            x = p;
+        }
+        return false;
+    }
     bool flatten(Block* h, Block* l, usize pre) {
         Inst* cmp = l->terminator()->ops[0];
         Inst* iv = cmp->ops[0]->ops[0];
         Block* b = flat_block_;
         flat_ = ValueMap(usize(f_.next_id));
+        quiet_cmps_.clear();
         Inst* j = IRBuilder(f_, b).make(Op::Phi, Ty::I64);
         flat_.set(iv, j);
         Vec<Block*> idom;
@@ -2344,7 +2356,13 @@ class LanesVectorizer : public LoopDriver<LanesVectorizer> {
                 if (i->op != Op::Phi && !std::exchange(stored, true)) join_stores(x);
                 if (i->op == Op::Store && conditional) continue;
                 if (i->op != Op::Phi) {
-                    clone_mapped(f_, i, b, flat_);
+                    Inst* c = clone_mapped(f_, i, b, flat_);
+                    if (conditional && i->op >= Op::FLt && i->op <= Op::FGe) {
+                        bool lhs = ordered(i->ops[0], x, h, pre), rhs = ordered(i->ops[1], x, h, pre);
+                        if (lhs && rhs) quiet_cmps_.push_back(c);
+                        // A NaN in an unguarded operand must still signal on active lanes.
+                        else if ((lhs && i->ops[0]->op != Op::FConst) || (rhs && i->ops[1]->op != Op::FConst)) return false;
+                    }
                 } else if (i != iv) {
                     Vec<Pair<Block*, Block*>> way;
                     paths_ = 0;

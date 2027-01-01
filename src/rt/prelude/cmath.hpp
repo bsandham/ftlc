@@ -124,33 +124,27 @@ inline float fmin(float x, float y) { return fminf(x, y); }
 //@cuda
 inline double fmin(double x, double y) { return fmin<double, double>(x, y); }
 //@else
-inline double fmin(double x, double y) { return x < y || y != y ? x : y; }
+inline double fmin(double x, double y) { return y != y || (x == x && x < y) ? x : y; }
 //@end-cuda
 template <class A, class B> requires(is_arithmetic_v<A> && is_arithmetic_v<B>) __ftl_fp2_t<A, B> fmin(A x, B y) {
   __ftl_fp2_t<A, B> a = x, b = y;
 //@cuda
   if (__builtin_ftl_device()) return __builtin_fmin(a, b);
-  if (b != b) return a;
-  return a < b ? a : b;
-//@else
-  return a < b || b != b ? a : b;
 //@end-cuda
+  return b != b || (a == a && a < b) ? a : b;
 }
 inline float fmax(float x, float y) { return fmaxf(x, y); }
 //@cuda
 inline double fmax(double x, double y) { return fmax<double, double>(x, y); }
 //@else
-inline double fmax(double x, double y) { return x > y || y != y ? x : y; }
+inline double fmax(double x, double y) { return y != y || (x == x && x > y) ? x : y; }
 //@end-cuda
 template <class A, class B> requires(is_arithmetic_v<A> && is_arithmetic_v<B>) __ftl_fp2_t<A, B> fmax(A x, B y) {
   __ftl_fp2_t<A, B> a = x, b = y;
 //@cuda
   if (__builtin_ftl_device()) return __builtin_fmax(a, b);
-  if (b != b) return a;
-  return a > b ? a : b;
-//@else
-  return a > b || b != b ? a : b;
 //@end-cuda
+  return b != b || (a == a && a > b) ? a : b;
 }
 inline float nexttoward(float x, long double y) { return nexttowardf(x, y); }
 template <class T> requires is_integral_v<T> double nexttoward(T x, long double y) { return nexttoward((double)x, y); }
@@ -172,8 +166,8 @@ __ftl_fp2_t<A, B> remquo(A x, B y, int* q) {
 inline float ldexp(float x, int e) { return (float)ldexp((double)x, e); }
 inline float scalbn(float x, int e) { return (float)scalbn((double)x, e); }
 inline float scalbln(float x, long e) { return (float)scalbln((double)x, e); }
-inline long double fmin(long double x, long double y) { return x < y || y != y ? x : y; }
-inline long double fmax(long double x, long double y) { return x > y || y != y ? x : y; }
+inline long double fmin(long double x, long double y) { return y != y || (x == x && x < y) ? x : y; }
+inline long double fmax(long double x, long double y) { return y != y || (x == x && x > y) ? x : y; }
 //@section cmath
 inline double hermite(unsigned n, double x) {
   double a = 1, b = 2 * x;
