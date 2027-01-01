@@ -1129,6 +1129,8 @@ class FullUnroller {
         if (nested_cap_ && h->loop_depth < 2) return 0;
 #if FTLC_CUDA
         if (!counted(h, c, !in_nest_ && !nested_cap_ && (!local_cap_ || machine.many_registers))) return 0;
+        // CUDA's unroll 1 keeps the loop even when it indexes a local array.
+        if (machine.many_registers && (c.head_test ? h : c.latch)->terminator()->imm == 1) return 0;
 #else
         if (!counted(h, c, !in_nest_ && !local_cap_ && !nested_cap_)) return 0;
 #endif
