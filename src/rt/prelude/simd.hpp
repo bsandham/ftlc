@@ -24,10 +24,13 @@ template <int N> struct fixed_size {
   // GNU vectors need a power of two. Only the first N lanes participate in memory operations and reductions.
   static constexpr int storage = N <= 1 ? 1 : 1 << (32 - __builtin_clz(N - 1));
 };
-using scalar = fixed_size<1>;
-template <class T> using native = fixed_size<__builtin_ftl_vector_bytes() / sizeof(T)>;
-template <class T> using compatible = fixed_size<16 / sizeof(T)>;
-template <class T, int N, class... A> struct deduce { using type = fixed_size<N>; };
+struct scalar : fixed_size<1> {};
+template <int N> struct __vector_abi : fixed_size<N> {};
+template <class T> using native = __vector_abi<__builtin_ftl_vector_bytes() / sizeof(T)>;
+template <class T> using compatible = __vector_abi<16 / sizeof(T)>;
+template <class T, int N, class... A> struct deduce {
+  using type = conditional_t<N == 1, scalar, conditional_t<N == native<T>::size, native<T>, fixed_size<N>>>;
+};
 template <class T, int N, class... A> using deduce_t = typename deduce<T, N, A...>::type;
 }
 
@@ -35,6 +38,8 @@ template <class T, class A = simd_abi::compatible<T>> struct simd;
 template <class T, class A = simd_abi::compatible<T>> struct simd_mask;
 template <class A> struct is_abi_tag : false_type {};
 template <int N> struct is_abi_tag<simd_abi::fixed_size<N>> : true_type {};
+template <> struct is_abi_tag<simd_abi::scalar> : true_type {};
+template <int N> struct is_abi_tag<simd_abi::__vector_abi<N>> : true_type {};
 template <class A> inline constexpr bool is_abi_tag_v = is_abi_tag<A>::value;
 template <class T, class A = simd_abi::compatible<T>> struct simd_size : integral_constant<unsigned long, A::size> {};
 template <class T, class A = simd_abi::compatible<T>> inline constexpr unsigned long simd_size_v = A::size;
@@ -63,7 +68,9 @@ template <class T, class A> struct simd_mask {
   template <class G> requires requires(G g) { g(integral_constant<unsigned long, 0>{}); }
   explicit simd_mask(G g) : simd_mask(g, make_index_sequence<A::size>{}) {}
   explicit simd_mask(__vec v) : __v(v) {}
-  template <class U> simd_mask(const simd_mask<U, A>& m) : __v(__builtin_convertvector(m.__v, __vec)) {}
+  template <class U, class B> requires (A::size == B::size)
+  explicit(!is_same_v<A, B> || !is_same_v<A, simd_abi::fixed_size<A::size>>)
+  simd_mask(const simd_mask<U, B>& m) : __v(__builtin_convertvector(m.__v, __vec)) {}
   template <class F> simd_mask(const bool* p, F f) { copy_from(p, f); }
   template <class F> void copy_from(const bool* p, F) {
     for (int i = 0; i < A::size; ++i) __v[i] = -int(p[i]);
@@ -133,7 +140,8 @@ template <class T, class A> struct simd {
       __builtin_ftl_vsplat(kind, &__v, __builtin_bit_cast(I, T(x)));
     } else __v = __vec::__splat(T(x));
   }
-  template <class U> requires (__simd_preserves<U, T> && !is_same_v<T, U>)
+  template <class U> requires (__simd_preserves<U, T> && !is_same_v<T, U>
+                              && is_same_v<A, simd_abi::fixed_size<A::size>>)
   simd(const simd<U, A>& x) { for (int i = 0; i < A::size; ++i) __v[i] = T(x[i]); }
   explicit simd(__vec v) : __v(v) {}
   template <class G, unsigned long... I> simd(G g, index_sequence<I...>)
@@ -192,33 +200,39 @@ template <class T, int N> using fixed_size_simd = simd<T, simd_abi::fixed_size<N
 template <class T, int N> using fixed_size_simd_mask = simd_mask<T, simd_abi::fixed_size<N>>;
 template <class T, class V> struct rebind_simd {};
 template <class T, class U, class A> requires (is_arithmetic_v<T> && !is_same_v<T, bool>)
-struct rebind_simd<T, simd<U, A>> { using type = simd<T, A>; };
+struct rebind_simd<T, simd<U, A>> { using type = simd<T, simd_abi::deduce_t<T, A::size, A>>; };
 template <class T, class U, class A> requires (is_arithmetic_v<T> && !is_same_v<T, bool>)
-struct rebind_simd<T, simd_mask<U, A>> { using type = simd_mask<T, A>; };
+struct rebind_simd<T, simd_mask<U, A>> { using type = simd_mask<T, simd_abi::deduce_t<T, A::size, A>>; };
 template <class T, class V> using rebind_simd_t = typename rebind_simd<T, V>::type;
-template <int N, class V> struct resize_simd { using type = fixed_size_simd<typename V::value_type, N>; };
-template <int N, class T, class A> struct resize_simd<N, simd_mask<T, A>> { using type = fixed_size_simd_mask<T, N>; };
+template <int N, class V> struct resize_simd {};
+template <int N, class T, class A> struct resize_simd<N, simd<T, A>> { using type = simd<T, simd_abi::deduce_t<T, N, A>>; };
+template <int N, class T, class A> struct resize_simd<N, simd_mask<T, A>> { using type = simd_mask<T, simd_abi::deduce_t<T, N, A>>; };
 template <int N, class V> using resize_simd_t = typename resize_simd<N, V>::type;
 template <class V, class U = typename V::value_type>
 struct memory_alignment : integral_constant<unsigned long, V::abi_type::storage * sizeof(U)> {};
 template <class V, class U = typename V::value_type>
 inline constexpr unsigned long memory_alignment_v = memory_alignment<V, U>::value;
-// All three ABIs use the same representation for a given lane count.
-template <class V> requires (is_simd_v<V> || is_simd_mask_v<V>) V to_fixed_size(V x) { return x; }
-template <class T, class A> requires (A::size == simd_abi::native<T>::size)
-native_simd<T> to_native(simd<T, A> x) { return x; }
-template <class T, class A> requires (A::size == simd_abi::native<T>::size)
-native_simd_mask<T> to_native(simd_mask<T, A> x) { return x; }
-template <class T, class A> requires (A::size == simd_abi::compatible<T>::size)
-simd<T> to_compatible(simd<T, A> x) { return x; }
-template <class T, class A> requires (A::size == simd_abi::compatible<T>::size)
-simd_mask<T> to_compatible(simd_mask<T, A> x) { return x; }
+// The ABI tags distinguish overloads but use the same storage at equal widths.
+template <class T, class A> auto to_fixed_size(const simd<T, A>& x) { return fixed_size_simd<T, A::size>(x.__v); }
+template <class T, class A> auto to_fixed_size(const simd_mask<T, A>& x) { return fixed_size_simd_mask<T, A::size>(x.__v); }
+template <class T, int N> requires (N == simd_abi::native<T>::size)
+native_simd<T> to_native(const fixed_size_simd<T, N>& x) { return native_simd<T>(x.__v); }
+template <class T, int N> requires (N == simd_abi::native<T>::size)
+native_simd_mask<T> to_native(const fixed_size_simd_mask<T, N>& x) { return native_simd_mask<T>(x.__v); }
+template <class T, int N> requires (N == simd_abi::compatible<T>::size)
+simd<T> to_compatible(const fixed_size_simd<T, N>& x) { return simd<T>(x.__v); }
+template <class T, int N> requires (N == simd_abi::compatible<T>::size)
+simd_mask<T> to_compatible(const fixed_size_simd_mask<T, N>& x) { return simd_mask<T>(x.__v); }
 template <class U, class T, class A> auto static_simd_cast(const simd_mask<T, A>& x) {
   if constexpr (is_arithmetic_v<U>) return simd_mask<U, A>(x);
   else return U(x);
 }
 template <class U, class T, class A> auto static_simd_cast(const simd<T, A>& x) {
-  if constexpr (is_arithmetic_v<U>) return static_simd_cast<simd<U, A>>(x);
+  if constexpr (is_arithmetic_v<U>) {
+    if constexpr (is_same_v<T, U> || (is_integral_v<T> && is_integral_v<U> && sizeof(T) == sizeof(U)))
+      return static_simd_cast<simd<U, A>>(x);
+    else return static_simd_cast<fixed_size_simd<U, A::size>>(x);
+  }
   else {
     static_assert(U::size() == A::size);
     if constexpr (A::storage == A::size && sizeof(T) <= 8 && sizeof(typename U::value_type) <= 8)
@@ -233,34 +247,62 @@ auto simd_cast(const simd<T, A>& x) {
   return static_simd_cast<U>(x);
 }
 
-// Copy only live lanes. Fixed-size vectors can contain padding between parts.
-template <class V, class X> requires (is_same_v<X, resize_simd_t<X::size(), V>> && X::size() % V::size() == 0)
-auto split(const X& x) {
-  array<V, X::size() / V::size()> r{};
-  constexpr auto bytes = V::size() * sizeof(x.__v[0]);
-  for (unsigned long i = 0; i < r.size(); ++i)
-    __builtin_memcpy(&r[i].__v, &x.__v[i * V::size()], bytes);
+// Copy only live lanes. A part can have padding even when the source does not.
+template <class V, class U> V __simd_next(const U*& p) {
+  V part{};
+  __builtin_memcpy(&part.__v, p, V::size() * sizeof(U));
+  p += V::size();
+  return part;
+}
+template <class V, class T, class A>
+requires (is_same_v<V, simd<T, typename V::abi_type>> && A::size % V::size() == 0)
+auto split(const simd<T, A>& x) {
+  array<V, A::size / V::size()> r{};
+  const T* p = &x.__v[0];
+  for (auto& part : r) part = __simd_next<V>(p);
   return r;
 }
-template <unsigned long N, class T> fixed_size_simd<T, N> __simd_next(const T*& p) {
-  fixed_size_simd<T, N> r(p, element_aligned);
-  p += N;
+template <class V, class T, class A>
+requires (is_same_v<V, simd_mask<T, typename V::abi_type>> && A::size % V::size() == 0)
+auto split(const simd_mask<T, A>& x) {
+  array<V, A::size / V::size()> r{};
+  const auto* p = &x.__v[0];
+  for (auto& part : r) part = __simd_next<V>(p);
   return r;
 }
 template <unsigned long... N, class T, class A> requires ((N + ...) == A::size)
 auto split(const simd<T, A>& x) {
   const T* p = &x.__v[0];
-  return tuple<fixed_size_simd<T, N>...>{__simd_next<N>(p)...};
+  return tuple<simd<T, simd_abi::deduce_t<T, N>>...>{__simd_next<simd<T, simd_abi::deduce_t<T, N>>>(p)...};
+}
+template <unsigned long... N, class T, class A> requires ((N + ...) == A::size)
+auto split(const simd_mask<T, A>& x) {
+  const auto* p = &x.__v[0];
+  return tuple<simd_mask<T, simd_abi::deduce_t<T, N>>...>{__simd_next<simd_mask<T, simd_abi::deduce_t<T, N>>>(p)...};
+}
+template <unsigned long N, class V> requires ((is_simd_v<V> || is_simd_mask_v<V>) && N > 0 && V::size() % N == 0)
+auto split_by(const V& x) { return split<resize_simd_t<V::size() / N, V>>(x); }
+template <class V, class U> void __simd_append(U*& p, const V& part) {
+  __builtin_memcpy(p, &part.__v, V::size() * sizeof(U));
+  p += V::size();
 }
 template <class T, class... A> auto concat(const simd<T, A>&... xs) {
-  fixed_size_simd<T, (A::size + ...)> r{};
-  T* p = &r.__v[0];
-  ((xs.copy_to(p, element_aligned), p += A::size), ...);
+  simd<T, simd_abi::deduce_t<T, (A::size + ...)>> r{};
+  auto* p = &r.__v[0];
+  (__simd_append(p, xs), ...);
   return r;
 }
-template <class T, class A, unsigned long N> auto concat(const array<simd<T, A>, N>& xs) {
-  fixed_size_simd<T, N * A::size> r{};
-  for (unsigned long i = 0; i < N; ++i) xs[i].copy_to(&r.__v[i * A::size], element_aligned);
+template <class T, class... A> auto concat(const simd_mask<T, A>&... xs) {
+  simd_mask<T, simd_abi::deduce_t<T, (A::size + ...)>> r{};
+  auto* p = &r.__v[0];
+  (__simd_append(p, xs), ...);
+  return r;
+}
+template <class V, unsigned long N> requires (is_simd_v<V> || is_simd_mask_v<V>)
+auto concat(const array<V, N>& xs) {
+  resize_simd_t<N * V::size(), V> r{};
+  auto* p = &r.__v[0];
+  for (const auto& part : xs) __simd_append(p, part);
   return r;
 }
 // Scalar masks share the reduction interface, without implicit integer conversions.
@@ -450,8 +492,8 @@ __FTL_SIMD_PRED(isfinite) __FTL_SIMD_PRED(isinf) __FTL_SIMD_PRED(isnan)
 __FTL_SIMD_PRED(isnormal) __FTL_SIMD_PRED(signbit)
 #undef __FTL_SIMD_PRED
 #define __FTL_SIMD_RESULT(fn, R) \
-  template <class T, class A> simd<R, A> fn(const simd<T, A>& x) { \
-    simd<R, A> r; \
+  template <class T, class A> fixed_size_simd<R, A::size> fn(const simd<T, A>& x) { \
+    fixed_size_simd<R, A::size> r; \
     for (int i = 0; i < A::size; ++i) r[i] = std::fn(x[i]); \
     return r; \
   }
@@ -471,13 +513,13 @@ __FTL_SIMD_COMPARE(isgreater) __FTL_SIMD_COMPARE(isgreaterequal) __FTL_SIMD_COMP
 __FTL_SIMD_COMPARE(islessequal) __FTL_SIMD_COMPARE(islessgreater) __FTL_SIMD_COMPARE(isunordered)
 #undef __FTL_SIMD_COMPARE
 #define __FTL_SIMD_SCALE(fn, I) \
-  template <class T, class A> simd<T, A> fn(simd<T, A> x, const type_identity_t<simd<I, A>>& e) { \
+  template <class T, class A> simd<T, A> fn(simd<T, A> x, const type_identity_t<fixed_size_simd<I, A::size>>& e) { \
     for (int i = 0; i < A::size; ++i) x[i] = std::fn(x[i], e[i]); \
     return x; \
   }
 __FTL_SIMD_SCALE(ldexp, int) __FTL_SIMD_SCALE(scalbn, int) __FTL_SIMD_SCALE(scalbln, long)
 #undef __FTL_SIMD_SCALE
-template <class T, class A> simd<T, A> frexp(simd<T, A> x, simd<int, A>* e) {
+template <class T, class A> simd<T, A> frexp(simd<T, A> x, fixed_size_simd<int, A::size>* e) {
   for (int i = 0; i < A::size; ++i) x[i] = std::frexp(x[i], &(*e)[i]);
   return x;
 }
@@ -485,7 +527,7 @@ template <class T, class A> simd<T, A> modf(simd<T, A> x, simd<T, A>* ip) {
   for (int i = 0; i < A::size; ++i) x[i] = std::modf(x[i], &(*ip)[i]);
   return x;
 }
-template <class T, class A> simd<T, A> remquo(simd<T, A> x, const simd<T, A>& y, simd<int, A>* q) {
+template <class T, class A> simd<T, A> remquo(simd<T, A> x, const simd<T, A>& y, fixed_size_simd<int, A::size>* q) {
   for (int i = 0; i < A::size; ++i) x[i] = std::remquo(x[i], y[i], &(*q)[i]);
   return x;
 }
