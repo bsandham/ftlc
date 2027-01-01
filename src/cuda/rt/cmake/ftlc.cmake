@@ -33,8 +33,46 @@ set(CMAKE_CUDA_LINKER_WRAPPER_FLAG "-Wl,")
 set(CMAKE_CUDA_LINKER_WRAPPER_FLAG_SEP ",")
 set(CMAKE_CUDA_LINKER_PREFERENCE 50)
 set(CMAKE_CUDA_LINKER_PREFERENCE_PROPAGATES 1)
-if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES AND NOT "$ENV{CUDAARCHS}" MATCHES "^(native)?$")   # CMake's variable of the environment; native is the default, as for -arch
+if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES AND NOT "$ENV{CUDAARCHS}" STREQUAL "")
   set(CMAKE_CUDA_ARCHITECTURES "$ENV{CUDAARCHS}" CACHE STRING "CUDA architectures")
+endif()
+set(_ftlc_default_gpu 100)
+set(CMAKE_CUDA_ARCHITECTURES_NATIVE ${_ftlc_default_gpu})
+if(CMAKE_CUDA_ARCHITECTURES STREQUAL "native")
+  # The forced compiler configuration skips CMake's CUDA ABI probe.
+  set(_ftlc_probe "${CMAKE_BINARY_DIR}/CMakeFiles/ftlc-native-arch")
+  file(WRITE "${_ftlc_probe}.cu" [=[
+#include <cstdio>
+#include <cuda_runtime.h>
+
+int main() {
+    int count = 0;
+    if (cudaGetDeviceCount(&count) != cudaSuccess || count == 0) return 1;
+    const char* separator = "";
+    for (int device = 0; device < count; ++device) {
+        int major, minor;
+        if (cudaDeviceGetAttribute(&major, cudaDevAttrComputeCapabilityMajor, device) != cudaSuccess
+            || cudaDeviceGetAttribute(&minor, cudaDevAttrComputeCapabilityMinor, device) != cudaSuccess)
+            return 1;
+        if (major < 7) continue;
+        std::printf("%s%d%d", separator, major, minor);
+        separator = ";";
+    }
+}
+]=])
+  execute_process(COMMAND "${FTLC}" -arch=sm_70 "${_ftlc_probe}.cu" -o "${_ftlc_probe}"
+    RESULT_VARIABLE _ftlc_probe_status ERROR_VARIABLE _ftlc_probe_error)
+  if(NOT _ftlc_probe_status STREQUAL "0")
+    message(FATAL_ERROR "FTLC could not build the CUDA architecture probe: ${_ftlc_probe_error}")
+  endif()
+  execute_process(COMMAND "${_ftlc_probe}" RESULT_VARIABLE _ftlc_probe_status
+    OUTPUT_VARIABLE _ftlc_native_archs OUTPUT_STRIP_TRAILING_WHITESPACE)
+  if(NOT _ftlc_probe_status STREQUAL "0" OR NOT _ftlc_native_archs)
+    message(FATAL_ERROR "CUDA_ARCHITECTURES is native, but FTLC found no supported GPU. Set CMAKE_CUDA_ARCHITECTURES explicitly.")
+  endif()
+  list(REMOVE_DUPLICATES _ftlc_native_archs)
+  set(CMAKE_CUDA_ARCHITECTURES_NATIVE "${_ftlc_native_archs}")
+  set(CMAKE_CUDA_ARCHITECTURES "${_ftlc_native_archs}")
 endif()
 # C++ files need the GPU too: the kernels of the libraries are in their headers. The oldest of several, as in CUDA
 # files. Options of the project that name a GPU, such as those of cuda_select_nvcc_arch_flags, count more.
@@ -53,8 +91,6 @@ if(_ftlc_default_arch)
   add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:${_ftlc_default_arch}>")
   add_link_options("${_ftlc_default_arch}")
 endif()
-set(_ftlc_default_gpu 100)
-set(CMAKE_CUDA_ARCHITECTURES_NATIVE ${_ftlc_default_gpu})
 if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
   set(CMAKE_CUDA_ARCHITECTURES ${_ftlc_default_gpu} CACHE STRING "CUDA architectures")
 endif()

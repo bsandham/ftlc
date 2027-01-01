@@ -46,7 +46,8 @@ ftlc-cuda -arch=sm_90 saxpy.cu -o saxpy && ./saxpy
   `PATH`, `/usr/local/cuda` or `/usr` (`ftlc-cuda --print-libs` shows which). Thrust and CUB are FTLC's own.
 - **Options** are nvcc's. With make: `make NVCC=ftlc-cuda CXX=ftlc-cuda CC=ftlc-cuda`. With CMake:
   `ftlc-cuda cmake <dir>` writes a toolchain file. It compiles the whole program, host code too: start in a new
-  build folder, without objects of another compiler.
+  build folder, without objects of another compiler. Set `CMAKE_CUDA_ARCHITECTURES=native`
+  to target the GPUs visible during configuration.
 - **OpenMP** (`-fopenmp`) is in this build too, for C and C++ on the CPU.
 - **For code without CUDA, keep using `ftlc`.** `ftlc-cuda` is a separate build of the compiler whose C++ front end
   differs: it refuses some programs that `ftlc` compiles, and compiles more slowly.
