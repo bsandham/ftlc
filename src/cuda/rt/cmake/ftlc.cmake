@@ -37,8 +37,14 @@ if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES AND NOT "$ENV{CUDAARCHS}" STREQUAL "")
   set(CMAKE_CUDA_ARCHITECTURES "$ENV{CUDAARCHS}" CACHE STRING "CUDA architectures")
 endif()
 set(_ftlc_default_gpu 100)
-set(CMAKE_CUDA_ARCHITECTURES_NATIVE ${_ftlc_default_gpu})
-if(CMAKE_CUDA_ARCHITECTURES STREQUAL "native")
+function(_ftlc_detect_gpus result)
+  get_property(_detected GLOBAL PROPERTY _FTLC_VISIBLE_GPUS SET)
+  if(_detected)
+    get_property(_archs GLOBAL PROPERTY _FTLC_VISIBLE_GPUS)
+    set(${result} "${_archs}" PARENT_SCOPE)
+    return()
+  endif()
+
   # The forced compiler configuration skips CMake's CUDA ABI probe.
   set(_ftlc_probe "${CMAKE_BINARY_DIR}/CMakeFiles/ftlc-native-arch")
   file(WRITE "${_ftlc_probe}.cu" [=[
@@ -53,8 +59,7 @@ int main() {
         int major, minor;
         if (cudaDeviceGetAttribute(&major, cudaDevAttrComputeCapabilityMajor, device) != cudaSuccess
             || cudaDeviceGetAttribute(&minor, cudaDevAttrComputeCapabilityMinor, device) != cudaSuccess)
-            return 1;
-        if (major < 7) continue;
+            continue;
         std::printf("%s%d%d", separator, major, minor);
         separator = ";";
     }
@@ -67,12 +72,35 @@ int main() {
   endif()
   execute_process(COMMAND "${_ftlc_probe}" RESULT_VARIABLE _ftlc_probe_status
     OUTPUT_VARIABLE _ftlc_native_archs OUTPUT_STRIP_TRAILING_WHITESPACE)
-  if(NOT _ftlc_probe_status STREQUAL "0" OR NOT _ftlc_native_archs)
+  set(_archs)
+  if(_ftlc_probe_status STREQUAL "0" AND _ftlc_native_archs)
+    execute_process(COMMAND "${FTLC}" --list-gpu-code OUTPUT_VARIABLE _codes
+      RESULT_VARIABLE _status)
+    if(NOT _status STREQUAL "0")
+      message(FATAL_ERROR "FTLC could not list supported CUDA architectures")
+    endif()
+    string(REGEX MATCHALL "sm_[0-9]+" _supported "${_codes}")
+    foreach(_sm IN LISTS _ftlc_native_archs)
+      if("sm_${_sm}" IN_LIST _supported)
+        list(APPEND _archs "${_sm}")
+      else()
+        message(STATUS "FTLC skipped unsupported CUDA architecture sm_${_sm}")
+      endif()
+    endforeach()
+    list(REMOVE_DUPLICATES _archs)
+  endif()
+  set_property(GLOBAL PROPERTY _FTLC_VISIBLE_GPUS "${_archs}")
+  set(${result} "${_archs}" PARENT_SCOPE)
+endfunction()
+
+if(CMAKE_CUDA_ARCHITECTURES STREQUAL "native")
+  _ftlc_detect_gpus(CMAKE_CUDA_ARCHITECTURES_NATIVE)
+  if(NOT CMAKE_CUDA_ARCHITECTURES_NATIVE)
     message(FATAL_ERROR "CUDA_ARCHITECTURES is native, but FTLC found no supported GPU. Set CMAKE_CUDA_ARCHITECTURES explicitly.")
   endif()
-  list(REMOVE_DUPLICATES _ftlc_native_archs)
-  set(CMAKE_CUDA_ARCHITECTURES_NATIVE "${_ftlc_native_archs}")
-  set(CMAKE_CUDA_ARCHITECTURES "${_ftlc_native_archs}")
+  set(CMAKE_CUDA_ARCHITECTURES "${CMAKE_CUDA_ARCHITECTURES_NATIVE}")
+elseif(NOT DEFINED CMAKE_CUDA_ARCHITECTURES_NATIVE)
+  set(CMAKE_CUDA_ARCHITECTURES_NATIVE ${_ftlc_default_gpu})
 endif()
 # C++ files need the GPU too: the kernels of the libraries are in their headers. The oldest of several, as in CUDA
 # files. Options of the project that name a GPU, such as those of cuda_select_nvcc_arch_flags, count more.
