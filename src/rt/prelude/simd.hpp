@@ -70,7 +70,7 @@ template <class T, class A> struct simd_mask {
   using abi_type = A;
   using __word = typename __ftl_vmask<sizeof(T)>::type;
   using __vec = __ftl_gvec<__word, A::storage * sizeof(__word)>;
-  alignas(sizeof(__vec)) __vec __v{};
+  alignas(sizeof(__vec)) __vec __v;
   static constexpr unsigned long size() noexcept { return A::size; }
   simd_mask() = default;
   explicit simd_mask(bool b) : __v(__vec::__splat(-int(b))) {}
@@ -84,6 +84,7 @@ template <class T, class A> struct simd_mask {
   simd_mask(const simd_mask<U, B>& m) : __v(__builtin_convertvector(m.__v, __vec)) {}
   template <class F> requires is_simd_flag_type_v<F> simd_mask(const bool* p, F f) { copy_from(p, f); }
   template <class F> requires is_simd_flag_type_v<F> void copy_from(const bool* p, F) {
+    if constexpr (A::storage != A::size) __v = {};
     for (int i = 0; i < A::size; ++i) __v[i] = -int(p[i]);
   }
   template <class F> requires is_simd_flag_type_v<F> void copy_to(bool* p, F) const {
@@ -139,7 +140,7 @@ template <class T, class A> struct simd {
   using abi_type = A;
   using mask_type = simd_mask<T, A>;
   using __vec = __ftl_gvec<T, A::storage * sizeof(T)>;
-  alignas(sizeof(__vec)) __vec __v{};
+  alignas(sizeof(__vec)) __vec __v;
   static constexpr unsigned long size() noexcept { return A::size; }
   simd() = default;
   template <class U> requires __simd_input<U, T>
@@ -153,7 +154,7 @@ template <class T, class A> struct simd {
   }
   template <class U> requires (__simd_preserves<U, T> && !is_same_v<T, U>
                               && is_same_v<A, simd_abi::fixed_size<A::size>>)
-  simd(const simd<U, A>& x) { for (int i = 0; i < A::size; ++i) __v[i] = T(x[i]); }
+  simd(const simd<U, A>& x) : __v{} { for (int i = 0; i < A::size; ++i) __v[i] = T(x[i]); }
   explicit simd(__vec v) : __v(v) {}
   template <class G, unsigned long... I> simd(G g, index_sequence<I...>)
       : __v{{T(g(integral_constant<unsigned long, I>{}))...}} {}
@@ -163,6 +164,7 @@ template <class T, class A> struct simd {
   simd(const U* p, F f) { copy_from(p, f); }
   template <class U, class F> requires __simd_memory<simd, U, F>
   void copy_from(const U* p, F) {
+    if constexpr (A::storage != A::size) __v = {};
     if constexpr (is_same_v<T, U>) __builtin_memcpy(&__v, p, A::size * sizeof(T));
     else for (int i = 0; i < A::size; ++i) __v[i] = T(p[i]);
   }
@@ -202,7 +204,7 @@ template <class T, class A> struct simd {
 #define __FTL_SIMD_CMP(op) \
   friend mask_type operator op(const simd& a, const simd& b) { \
     if constexpr (sizeof(T) <= 8) return mask_type(a.__v op b.__v); \
-    else { mask_type r; for (int i = 0; i < A::size; ++i) r[i] = a[i] op b[i]; return r; } \
+    else { mask_type r{}; for (int i = 0; i < A::size; ++i) r[i] = a[i] op b[i]; return r; } \
   }
   __FTL_SIMD_CMP(==) __FTL_SIMD_CMP(!=) __FTL_SIMD_CMP(<) __FTL_SIMD_CMP(>) __FTL_SIMD_CMP(<=) __FTL_SIMD_CMP(>=)
 #undef __FTL_SIMD_CMP
@@ -543,7 +545,7 @@ __FTL_SIMD_MATH2(fmin) __FTL_SIMD_MATH2(fmax) __FTL_SIMD_MATH2(fdim) __FTL_SIMD_
 #undef __FTL_SIMD_MATH2
 #define __FTL_SIMD_PRED(fn) \
   template <class T, class A> simd_mask<T, A> fn(const simd<T, A>& x) { \
-    simd_mask<T, A> r; \
+    simd_mask<T, A> r{}; \
     for (int i = 0; i < A::size; ++i) r[i] = __builtin_##fn(x[i]); \
     return r; \
   }
@@ -552,7 +554,7 @@ __FTL_SIMD_PRED(isnormal) __FTL_SIMD_PRED(signbit)
 #undef __FTL_SIMD_PRED
 #define __FTL_SIMD_RESULT(fn, R) \
   template <class T, class A> fixed_size_simd<R, A::size> fn(const simd<T, A>& x) { \
-    fixed_size_simd<R, A::size> r; \
+    fixed_size_simd<R, A::size> r{}; \
     for (int i = 0; i < A::size; ++i) r[i] = std::fn(x[i]); \
     return r; \
   }
@@ -562,7 +564,7 @@ __FTL_SIMD_RESULT(lround, long) __FTL_SIMD_RESULT(llround, long long)
 #undef __FTL_SIMD_RESULT
 #define __FTL_SIMD_COMPARE(fn) \
   template <class T, class A> simd_mask<T, A> fn(const simd<T, A>& x, const type_identity_t<simd<T, A>>& y) { \
-    simd_mask<T, A> r; \
+    simd_mask<T, A> r{}; \
     for (int i = 0; i < A::size; ++i) r[i] = __builtin_##fn(x[i], y[i]); \
     return r; \
   } \
