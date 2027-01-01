@@ -76,6 +76,21 @@ template <class T, class A> struct simd_mask {
     operator bool() const { return __x != 0; }
     void operator=(bool b) { __x = -int(b); }
     void operator=(const reference& r) { __x = r.__x; }
+    friend void swap(reference&& a, reference&& b) noexcept {
+      bool saved = a;
+      a = b;
+      b = saved;
+    }
+    friend void swap(bool& a, reference&& b) noexcept {
+      bool saved = a;
+      a = b;
+      b = saved;
+    }
+    friend void swap(reference&& a, bool& b) noexcept {
+      bool saved = a;
+      a = b;
+      b = saved;
+    }
   };
   reference operator[](long i) { return reference{__v[i]}; }
   bool operator[](long i) const { return __v[i] != 0; }

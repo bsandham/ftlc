@@ -3734,11 +3734,13 @@ Expr* Parser::swap_expand(Vec<Expr*>& a, bool own_only, bool std_named, SrcLoc l
                 if (ok) return call_func(fi, std::move(a), loc);
             }
         }
+    // Proxy references can be temporaries on either side of an unqualified swap.
+    bool proxy = a.size() == 2 && y->ty->is_class() && is_rvalue(y);
 #if !FTLC_CUDA
-    if (cxx() && (!std_named || std_const) && ty->is_class() && a.size() == 2) {
+    if (cxx() && (!std_named || std_const) && (ty->is_class() || proxy) && a.size() == 2) {
 #endif
 #if FTLC_CUDA
-    if (cxx() && (!std_named || std_const) && (ty->is_class() || ty->is_enum) && a.size() == 2) {
+    if (cxx() && (!std_named || std_const) && (ty->is_class() || ty->is_enum || proxy) && a.size() == 2) {
 #endif
         Vec<Func*> cands;
         adl_cands(sym, a, nullptr, nullptr, cands);
@@ -3757,8 +3759,10 @@ Expr* Parser::swap_expand(Vec<Expr*>& a, bool own_only, bool std_named, SrcLoc l
             return true;
         };
         Vec<Func*> fit;
+        bool allow_hidden = own_only || unevaluated() || obj_const(x) || is_rvalue(x) || is_rvalue(y);
         for (Func* f : cands) {
-            if ((f->runtime && !((own_only || unevaluated() || obj_const(x)) && f->hidden_in)) || (std_const && !f->runtime) || (f->inst_of != nullptr && !specialized(f))
+            if ((f->runtime && !(allow_hidden && f->hidden_in)) || (std_const && !f->runtime)
+                || (f->inst_of != nullptr && !specialized(f))
                 || f->ty->params.size() != f->hidden + 2u
                 || deleted_specs_.contains(f))
                 continue;
