@@ -540,7 +540,7 @@ bool builtin_header(StringView name, bool cxx, bool angled) {
     if (!cxx) return false;
     static constexpr StringView names[] = {"bits/stdc++.h", "cxxabi.h", "ftl/compress.h", "ftl/crypto.h", "ftl/debug.h",
                                         "ftl/jit.h", "ftl/json.h", "ftl/sha256.h", "ftl/tls.h", "ftl/web.h",
-                                        "experimental/iterator", "experimental/propagate_const",
+                                        "experimental/iterator", "experimental/propagate_const", "experimental/simd",
                                         "experimental/type_traits", "experimental/utility"};
     return any_of(names, [&](StringView h) { return name == h; });
 }
