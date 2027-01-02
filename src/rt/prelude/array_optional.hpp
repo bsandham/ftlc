@@ -526,7 +526,7 @@ template <class It, class... C> void __ftl_sort_any(It first, It last, C... c) {
   else __ftl_sort_tup(first, last, [](const auto& x, const auto& y) { return x < y; });
 }
 
-//@section array span spanstream mdspan functional ranges chrono format print regex thread iostream istream ostream sstream
+//@section array span spanstream mdspan functional ranges chrono format print regex thread iostream istream ostream sstream experimental/simd
 [[ftl::hooks(array_elems = __a, lib_array = array)]];
 template <class T> constexpr bool __ftl_bits_eq = !is_volatile_v<T>
     && (is_integral_v<T> || is_pointer_v<T> || is_same_v<remove_cv_t<T>, byte>);
