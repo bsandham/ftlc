@@ -1003,8 +1003,7 @@ DeclSpec Parser::decl_spec_impl(Type* base, bool is_const) {
                         next();
                         base = ctad_type(target);
                         base->base = pattern;
-                        if (pattern && static_cast<TemplateDef*>(e->p)->constraints()) [[unlikely]]
-                            ctad_alias_[base] = static_cast<TemplateDef*>(e->p);
+                        if (pattern) ctad_alias_[base] = static_cast<TemplateDef*>(e->p);
                         continue;
                     }
                 }
