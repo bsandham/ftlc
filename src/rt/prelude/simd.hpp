@@ -329,29 +329,46 @@ template <class B> requires is_same_v<B, bool> constexpr bool some_of(B) { retur
 template <class B> requires is_same_v<B, bool> constexpr int popcount(B x) { return int(x); }
 template <class B> requires is_same_v<B, bool> constexpr int find_first_set(B) { return 0; }
 template <class B> requires is_same_v<B, bool> constexpr int find_last_set(B) { return 0; }
+template <class T, class A> inline constexpr bool __simd_movemask =
+  __ftl_gv_simd && A::size == A::storage && (sizeof(T) == 1 || sizeof(T) == 4 || sizeof(T) == 8)
+  && (sizeof(simd_mask<T, A>) == 16 || (sizeof(simd_mask<T, A>) == 32 && __builtin_ftl_vector_bytes() == 32));
+template <class T, class A> unsigned __simd_mask_bits(const simd_mask<T, A>& m) {
+  // PMOVMSKB, MOVMSKPS or MOVMSKPD, with bit 4 selecting the 256-bit form.
+  constexpr int kind = (sizeof(T) / 4) | (sizeof(m) == 32 ? 16 : 0);
+  return __builtin_ftl_vtoint(kind, &m);
+}
 template <class T, class A> int popcount(const simd_mask<T, A>& m) {
-  if constexpr (A::size == A::storage && __ftl_gv_simd && (sizeof(T) == 4 || sizeof(T) == 8)
-                && (sizeof(m) == 16 || (sizeof(m) == 32 && __builtin_ftl_vector_bytes() == 32))) {
-    // MOVMSKPS or MOVMSKPD, with bit 4 selecting the 256-bit form.
-    constexpr int kind = (sizeof(T) / 4) | (sizeof(m) == 32 ? 16 : 0);
-    return __builtin_popcount(__builtin_ftl_vtoint(kind, &m));
-  }
+  if constexpr (__simd_movemask<T, A>) return __builtin_popcount(__simd_mask_bits(m));
   int n = 0;
   for (int i = 0; i < A::size; ++i) n -= m.__v[i];
   return n;
 }
-template <class T, class A> bool any_of(const simd_mask<T, A>& m) { return popcount(m) != 0; }
-template <class T, class A> bool none_of(const simd_mask<T, A>& m) { return popcount(m) == 0; }
-template <class T, class A> bool all_of(const simd_mask<T, A>& m) { return popcount(m) == A::size; }
+template <class T, class A> bool any_of(const simd_mask<T, A>& m) {
+  if constexpr (__simd_movemask<T, A>) return __simd_mask_bits(m) != 0;
+  return popcount(m) != 0;
+}
+template <class T, class A> bool none_of(const simd_mask<T, A>& m) { return !any_of(m); }
+template <class T, class A> bool all_of(const simd_mask<T, A>& m) {
+  if constexpr (__simd_movemask<T, A>) return __simd_mask_bits(m) == (~0u >> (32 - A::size));
+  return popcount(m) == A::size;
+}
 template <class T, class A> bool some_of(const simd_mask<T, A>& m) {
   int n = popcount(m);
   return n != 0 && n != A::size;
 }
 template <class T, class A> int find_first_set(const simd_mask<T, A>& m) {
+  if constexpr (__simd_movemask<T, A>) {
+    unsigned bits = __simd_mask_bits(m);
+    return bits ? __builtin_ctz(bits) : -1;
+  }
   for (int i = 0; i < A::size; ++i) if (m[i]) return i;
   return -1;
 }
 template <class T, class A> int find_last_set(const simd_mask<T, A>& m) {
+  if constexpr (__simd_movemask<T, A>) {
+    unsigned bits = __simd_mask_bits(m);
+    return bits ? 31 - __builtin_clz(bits) : -1;
+  }
   for (int i = A::size - 1; i >= 0; --i) if (m[i]) return i;
   return -1;
 }
